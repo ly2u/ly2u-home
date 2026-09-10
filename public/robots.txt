@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://ly2u.com/sitemap.xml
