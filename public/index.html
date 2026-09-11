@@ -3,93 +3,110 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>LY — 写作、项目与探索</title>
-  <meta name="description" content="我是 LY。这里收集我的随笔、项目，以及正在认真思考的问题。">
-  <link rel="canonical" href="https://ly2u.com/">
-  <meta property="og:title" content="LY — 写作、项目与探索">
-  <meta property="og:description" content="随笔、项目，以及正在认真思考的问题。">
-  <meta property="og:type" content="website">
-  <meta property="og:url" content="https://ly2u.com/">
-  <meta name="theme-color" content="#f4f4f1">
+  <meta name="description" content="LY 的个人主页。随笔、项目、研究，以及仍在发生的想法。">
+  <meta name="theme-color" content="#11110f">
+  <title>LY → U · 林野的个人站</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
-  <link rel="alternate" type="application/rss+xml" title="LY 的随笔" href="https://blog.ly2u.com/index.xml">
 </head>
-<body>
-  <a class="skip" href="#content">跳到正文</a>
+<body id="top">
+  <a class="skip-link" href="#dispatches">跳到内容</a>
 
-  <div class="page">
-    <header class="topbar">
-      <a class="brand" href="/" aria-label="LY2U 首页"><span>ly</span><b>2</b><span>u</span></a>
-      <p class="brand-note">From LY, to you.</p>
-      <nav aria-label="主导航">
-        <a href="#work">项目</a>
-        <a href="#thinking">思考</a>
-        <a href="https://blog.ly2u.com/">博客 <span aria-hidden="true">↗</span></a>
-      </nav>
-    </header>
+  <header class="masthead">
+    <a class="wordmark" href="/" aria-label="LY to U 首页">
+      <span>LY</span><span class="wordmark-arrow">→</span><span>U</span>
+    </a>
+    <nav aria-label="主要导航">
+      <a href="#dispatches">发送中</a>
+      <a href="#about">关于</a>
+      <a href="https://blog.ly2u.com">博客 ↗</a>
+    </nav>
+  </header>
 
-    <main id="content" class="layout">
-      <section class="identity" aria-labelledby="intro-title">
-        <div>
-          <p class="kicker"><span class="status-dot" aria-hidden="true"></span> 个人主页 · 持续更新</p>
-          <h1 id="intro-title">你好，<br>我是 <em>LY</em>。</h1>
-          <p class="intro">我写下生活里值得留下的片段，也做一些自己愿意长期打磨的东西。</p>
-        </div>
-
-        <div class="identity-foot">
-          <p><span class="muted">ly</span> 是名字的首字母，<br><span class="muted">2u</span> 是 <span lang="en">to you</span>。</p>
-          <a class="github-link" href="https://github.com/isxylo" rel="me">GitHub <span aria-hidden="true">↗</span></a>
-        </div>
-      </section>
-
-      <div class="index">
-        <section class="feature" aria-labelledby="writing-title">
-          <div class="section-head"><span>在写</span><span class="section-count">01</span></div>
-          <a class="feature-link" href="https://blog.ly2u.com/">
-            <div>
-              <h2 id="writing-title">LY 的随笔</h2>
-              <p>生活、念头和折腾的过程。文章按时间生长，不要求每次都有答案。</p>
-              <span class="domain">blog.ly2u.com</span>
-            </div>
-            <span class="link-arrow" aria-hidden="true">↗</span>
-          </a>
-        </section>
-
-        <section class="listing" id="work" aria-labelledby="work-title">
-          <div class="section-head"><span id="work-title">在做</span><span class="section-count">02</span></div>
-          <article class="project">
-            <div class="project-meta"><span class="project-year">2026</span><span class="project-state">探索中</span></div>
-            <div class="project-copy">
-              <h2>七嘴 AI</h2>
-              <p>让不同立场围绕同一个问题展开讨论，把共识、分歧和容易忽略的风险放在一起。</p>
-            </div>
-          </article>
-        </section>
-
-        <section class="listing" id="thinking" aria-labelledby="thinking-title">
-          <div class="section-head"><span id="thinking-title">在想</span><span class="section-count">03</span></div>
-          <ul class="questions">
-            <li><span>01</span><p>人怎样借助 AI，做出更好的判断？</p></li>
-            <li><span>02</span><p>零散的知识，怎样变成可以长期使用的系统？</p></li>
-          </ul>
-        </section>
-
-        <section class="about" aria-labelledby="about-title">
-          <div class="section-head"><span id="about-title">关于</span><span class="section-count">04</span></div>
-          <div class="about-copy">
-            <p>ly2u 是我的个人入口。随笔放在博客，整理后的笔记留给 bijiy；项目和研究从这里出发，再慢慢长成自己的样子。</p>
-            <a href="https://blog.ly2u.com/about/">更多关于我 <span aria-hidden="true">↗</span></a>
-          </div>
-        </section>
+  <main>
+    <section class="signal-hero" aria-labelledby="hero-title">
+      <div class="status-line">
+        <span><i aria-hidden="true"></i> PERSONAL TRANSMISSION</span>
+        <span>SHANGHAI · <time id="clock">--:--:--</time></span>
       </div>
-    </main>
 
-    <footer>
-      <span>© 2026 LY</span>
-      <span>Shanghai · UTC+8</span>
-      <a href="https://blog.ly2u.com/index.xml">RSS <span aria-hidden="true">↗</span></a>
-    </footer>
-  </div>
+      <div class="signal-mark" aria-hidden="true">
+        <span class="sender">LY</span>
+        <span class="route"><i class="packet">2</i></span>
+        <span class="receiver">U</span>
+      </div>
+
+      <div class="hero-copy">
+        <h1 id="hero-title">把途中想到的，<br>送到这里。</h1>
+        <p>这里以我为中心，却不止关于我。它收集随笔、项目、研究，也保留那些还没有名字的念头。</p>
+      </div>
+
+      <a class="scroll-cue" href="#dispatches">
+        <span>向下接收</span>
+        <span aria-hidden="true">↓</span>
+      </a>
+    </section>
+
+    <section class="dispatches" id="dispatches" aria-label="内容入口">
+      <article class="dispatch dispatch-notes">
+        <div class="dispatch-meta">
+          <span>01</span>
+          <span>WORDS / 随笔</span>
+          <span>持续更新</span>
+        </div>
+        <div class="dispatch-body">
+          <h2>一些没有<br>标准答案的记录。</h2>
+          <p>日常的切片、偶然的发现，以及那些值得被记住一会儿的感受。</p>
+          <a class="dispatch-link" href="https://blog.ly2u.com">读随笔 <span>↗</span></a>
+        </div>
+        <p class="side-note">LY2U / DISPATCHES</p>
+      </article>
+
+      <article class="dispatch dispatch-project">
+        <div class="dispatch-meta">
+          <span>02</span>
+          <span>MAKING / 项目</span>
+          <span>正在发生</span>
+        </div>
+        <div class="project-lockup">
+          <p>NOW BUILDING</p>
+          <h2>七嘴<span>AI</span></h2>
+          <p class="project-description">让不同的 AI 坐到同一张桌前，不急着达成共识，先把问题说透。</p>
+          <a class="dark-link" href="https://7zui.com">去看看 <span>↗</span></a>
+        </div>
+        <div class="orbit" aria-hidden="true"><span></span><span></span><span></span><b>?</b></div>
+      </article>
+
+      <article class="dispatch dispatch-research">
+        <div class="dispatch-meta">
+          <span>03</span>
+          <span>THINKING / 研究</span>
+          <span>开放问题</span>
+        </div>
+        <div class="question-list">
+          <p><span>Q1</span> 怎样让工具拓展人的判断，而不是替代判断？</p>
+          <p><span>Q2</span> 什么值得被长期保存，什么应该允许消失？</p>
+          <p><span>Q3</span> 一个小项目，怎样长成一段有用的公共记忆？</p>
+        </div>
+        <p class="research-statement">问题比答案<br>活得更久。</p>
+      </article>
+    </section>
+
+    <section class="about" id="about">
+      <div class="about-label">ABOUT THIS PLACE</div>
+      <p>ly2u 读作 <em>LY to you</em>。它是一条从我到你的路，也是我在互联网上持续更新的坐标。</p>
+      <div class="about-links">
+        <a href="https://github.com/isxylo">GitHub ↗</a>
+        <a href="https://bijiy.com">笔记与长文 ↗</a>
+      </div>
+      <p class="closing" aria-label="From LY, to you">FROM <span>LY,</span><br>TO <span>U.</span></p>
+      <footer>
+        <span>© <span id="year">2026</span> LY</span>
+        <a href="#top">回到开头 ↑</a>
+      </footer>
+    </section>
+  </main>
+
+  <script src="/app.js" defer></script>
 </body>
 </html>

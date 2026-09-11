@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
-const files = new Map([['/', ['index.html', 'text/html']], ['/style.css', ['style.css', 'text/css']], ['/favicon.svg', ['favicon.svg', 'image/svg+xml']], ['/robots.txt', ['robots.txt', 'text/plain']], ['/sitemap.xml', ['sitemap.xml', 'application/xml']]]);
+const files = new Map([['/', ['index.html', 'text/html']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/favicon.svg', ['favicon.svg', 'image/svg+xml']], ['/robots.txt', ['robots.txt', 'text/plain']], ['/sitemap.xml', ['sitemap.xml', 'application/xml']]]);
 http.createServer(async (req, res) => {
   const route = new URL(req.url, 'http://localhost').pathname;
   const [file, type] = files.get(route) ?? ['404.html', 'text/html'];
