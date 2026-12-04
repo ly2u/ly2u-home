@@ -28,7 +28,7 @@ MAIN=$FIXTURE/sshd_config; MANAGED=$FIXTURE/sshd_config.d/00-ssh-manager-ports.c
 SSHD=$FIXTURE/mock-sshd; SSH_DEFAULT=$FIXTURE/default; LOCK=$FIXTURE/lock; RUNDIR=$FIXTURE/run; BACKUP_BASE=$FIXTURE
 export FIXTURE MOCK_CASE
 require_root(){ :; }; open_terminal(){ exec 8<"$FIXTURE/answers"; }; chown(){ :; }
-ask(){ printf 'PROMPT: %s\n' "$1"; IFS= read -r REPLY <&8 || fail 'mock input exhausted'; trim "$REPLY"; }
+ask(){ [[ $# == 1 ]] || fail 'unexpected prompt timeout'; printf 'PROMPT: %s\n' "$1"; IFS= read -r REPLY <&8 || fail 'mock input exhausted'; trim "$REPLY"; }
 ssh-keygen(){ local line; IFS= read -r line; [[ $line != *INVALID* ]] || return 1; printf '256 SHA256:mock %s (ED25519)\n' "$line"; }
 curl(){
     local url=${!#}
@@ -110,9 +110,9 @@ MOCK
     if [[ $name == manualinvalid ]]; then grep -Fq '公钥格式无效' "$f/output"; fi
     printf 'PASS workflow %s\n' "$name"
 }
-case_run keyonly pass '' '' n y
+case_run keyonly pass '' '' n ''
 case_run defaultauth pass '' '' '' y
-case_run multi pass '' '21444，21445' n '' y y
+case_run multi pass '' '21444，21445' n '' '' ''
 case_run cancel fail '' '21444，21445' n '' n
 case_run syntax fail '' '21444' n
 case_run reloadfail fail '' '21444' n
@@ -131,7 +131,7 @@ case_run fallbackinvalid fail ''
 case_run directinvalid pass 1 '' n y
 case_run directredirect pass 1 '' n y
 case_run baduser fail ''
-case_run replace pass 2 '' n y
+case_run replace pass 2 '' n ''
 case_run replacecancel fail 2 '' '' n
 case_run replaceportcancel fail 2 '21444' n n
 case_run duplicate pass '' '' n y

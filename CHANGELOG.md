@@ -1,5 +1,10 @@
 # Changelog
 
+## SSH Manager v2.3.1 — testing
+
+- Default both login confirmations to yes on explicit Enter; remove interactive read timeouts. Negative replies, terminal EOF and handled signals still trigger rollback.
+- Regression coverage for blank confirmation in append, replacement and staged port changes; retain negative confirmation tests.
+
 ## SSH Manager v2.3 — testing
 
 - Show complete public keys and choose append or replace immediately after key selection.

@@ -1,5 +1,5 @@
 #!/bin/bash
-# SSH Manager v2.3 — Bash + standard Debian/Ubuntu system utilities
+# SSH Manager v2.3.1 — Bash + standard Debian/Ubuntu system utilities
 set -Eeuo pipefail
 export LC_ALL=C
 MAIN=/etc/ssh/sshd_config
@@ -30,16 +30,15 @@ error() { paint 2 '31' "$*"; printf '\n' >&2; }
 fail() { error "错误：$*"; exit 1; }
 trim() { REPLY=${1#"${1%%[![:space:]]*}"}; REPLY=${REPLY%"${REPLY##*[![:space:]]}"}; }
 ask() {
-    local prompt=$1 timeout=${2:-0}
+    local prompt=$1
     paint 3 '1;36' "$prompt"
-    if (( timeout )); then IFS= read -r -t "$timeout" REPLY <&3 || fail '确认超时或终端关闭';
-    else IFS= read -r REPLY <&3 || fail '终端关闭'; fi
+    IFS= read -r REPLY <&3 || fail '终端关闭'
     trim "$REPLY"
 }
 yes() {
-    local prompt=$1 default=$2 timeout=${3:-0}
+    local prompt=$1 default=$2
     while :; do
-        ask "$prompt" "$timeout"
+        ask "$prompt"
         case ${REPLY,,} in y|yes) return 0;; n|no) return 1;; '') [[ $default == y ]]; return;; *) echo '请输入 y 或 n。';; esac
     done
 }
@@ -300,7 +299,7 @@ main() {
     if (( ! SOCK )); then active "$SERVICE" || fail '未运行标准 SSH 服务'; fi
     "$SSHD" -t; d=$(effective); configured=$(ports_of <<< "$d"); OLD=$(actual); [[ -n $OLD ]] || fail '无法确认实际监听端口'
     if (( SOCK )); then OLD_SOCKET=$(socket_ports); [[ $OLD_SOCKET == "$OLD" ]] || fail 'Socket 与实际监听不一致'; fi
-    info 'SSH Manager v2.3（纯 Bash）'
+    info 'SSH Manager v2.3.1（纯 Bash）'
     warn '仅在作者已有环境测试，不保证其他环境兼容。'
     warn '请勿关闭当前 SSH 窗口，另开窗口验证登录后再关闭；建议备好救援控制台。'
     user=${1:-}; if [[ -z $user ]]; then ask '请输入 GitHub 用户名：'; user=$REPLY; fi; choose_key "$user"
@@ -357,7 +356,7 @@ main() {
             write_plan; "$SSHD" -t; d=$(effective); [[ $(ports_of <<< "$d") == "$stage" ]] || fail '解析端口与目标不一致'
             if (( CONFIG_CHANGED )) || [[ $(actual) != "$stage" ]]; then TOUCHED=1; PORT_TOUCHED=1; apply 1 "$stage" || fail '应用端口配置失败'; fi
             wait_ports "$stage" || fail '监听验证失败'
-            if [[ $stage == "$union" && $union != "$target" ]]; then warn "新旧端口已同时监听，请逐个测试目标端口：$(fmt "$target")（云防火墙需放行）"; yes '所有目标端口均已用新密钥成功登录？[y/N，默认取消]：' n 300 || fail '未确认新端口'; fi
+            if [[ $stage == "$union" && $union != "$target" ]]; then warn "新旧端口已同时监听，请逐个测试目标端口：$(fmt "$target")（云防火墙需放行）"; yes '所有目标端口均已用新密钥成功登录？[Y/n，默认正常]：' y || fail '未确认新端口'; fi
         done
     fi
     if (( disable )); then
@@ -369,7 +368,7 @@ main() {
     "$SSHD" -t || fail '最终配置语法检查失败'
     success 'SSH 配置及监听检查通过。'
     warn "请勿关闭当前 SSH 窗口，另开窗口仅使用选定私钥测试目标端口 $(fmt "${target:-$OLD}")；多端口请逐个测试。"
-    yes '新窗口登录是否正常？[y/N，默认回滚]：' n 300 || fail '未确认最终登录'
+    yes '新窗口登录是否正常？[Y/n，默认正常]：' y || fail '未确认最终登录'
     d=$(effective)
     success '配置成功！'
     echo "SSH 端口：$(fmt "$(actual)")"
