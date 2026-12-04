@@ -1,5 +1,10 @@
 # Changelog
 
+## SSH Manager v2.3.2 — testing
+
+- Create private temporary backups under /var/tmp only on actual file changes; remove after successful commit or rollback, retain on rollback failure. Never touch older backups.
+- Verify backup lifecycle and rollback failure in simulated workflows.
+
 ## SSH Manager v2.3.1 — testing
 
 - Default both login confirmations to yes on explicit Enter; remove interactive read timeouts. Negative replies, terminal EOF and handled signals still trigger rollback.

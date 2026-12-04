@@ -10,6 +10,7 @@ case_run(){
     printf 'Include %s/sshd_config.d/*.conf\nPort 22\nPasswordAuthentication yes\n' "$f" > "$f/sshd_config"
     printf 'ssh-ed25519 OLD old\n' > "$f/keys/authorized_keys"
     printf '22\n' > "$f/live"; : > "$f/calls"
+    mkdir "$f/ssh-manager-backup.user"; echo untouched > "$f/ssh-manager-backup.user/data"
     if [[ $name == multi || $name == cancel ]]; then printf 'Port 21445\nX11Forwarding no\n' > "$f/sshd_config.d/original.conf"; printf '22\n21445\n' > "$f/live"; fi
     if [[ $name == duplicate ]]; then printf 'ssh-ed25519 NEW ly2u\n' >> "$f/keys/authorized_keys"; fi
     cp -a "$f/sshd_config" "$f/original"; cp -a "$f/keys/authorized_keys" "$f/original.key"
@@ -27,6 +28,7 @@ source "$SCRIPT"
 MAIN=$FIXTURE/sshd_config; MANAGED=$FIXTURE/sshd_config.d/00-ssh-manager-ports.conf; AUTH=$FIXTURE/keys/authorized_keys; SOCKET=$FIXTURE/socket.conf
 SSHD=$FIXTURE/mock-sshd; SSH_DEFAULT=$FIXTURE/default; LOCK=$FIXTURE/lock; RUNDIR=$FIXTURE/run; BACKUP_BASE=$FIXTURE
 export FIXTURE MOCK_CASE
+mktemp(){ local result; result=$(command mktemp "$@") || return; if [[ $result == "$FIXTURE"/ly2u-ssh-manager.* ]]; then printf '%s\n' "$result" >> "$FIXTURE/backup-paths"; fi; printf '%s\n' "$result"; }
 require_root(){ :; }; open_terminal(){ exec 8<"$FIXTURE/answers"; }; chown(){ :; }
 ask(){ [[ $# == 1 ]] || fail 'unexpected prompt timeout'; printf 'PROMPT: %s\n' "$1"; IFS= read -r REPLY <&8 || fail 'mock input exhausted'; trim "$REPLY"; }
 ssh-keygen(){ local line; IFS= read -r line; [[ $line != *INVALID* ]] || return 1; printf '256 SHA256:mock %s (ED25519)\n' "$line"; }
@@ -63,7 +65,7 @@ effective(){
     if grep -q '^# BEGIN SSH MANAGER AUTH$' "$MAIN"; then printf '%s\n' 'pubkeyauthentication yes' 'permitrootlogin without-password' 'passwordauthentication no' 'kbdinteractiveauthentication no' 'authenticationmethods publickey'; else printf '%s\n' 'pubkeyauthentication yes' 'permitrootlogin yes' 'passwordauthentication yes' 'kbdinteractiveauthentication yes' 'authenticationmethods any'; fi
 }
 ss(){ while IFS= read -r p; do echo "LISTEN 0 128 0.0.0.0:$p 0.0.0.0:* users:((\"sshd\",pid=10,fd=3))"; done < "$FIXTURE/live"; }
-systemctl(){ echo "$*" >> "$FIXTURE/calls"; case $1 in reload|start) if [[ $MOCK_CASE == reloadfail && ! -e $FIXTURE/failed ]]; then touch "$FIXTURE/failed"; return 1; fi; effective | ports_of > "$FIXTURE/live";; *) return 1;; esac; }
+systemctl(){ if [[ $MOCK_CASE == rollbackfail ]]; then return 1; fi; echo "$*" >> "$FIXTURE/calls"; case $1 in reload|start) if [[ $MOCK_CASE == reloadfail && ! -e $FIXTURE/failed ]]; then touch "$FIXTURE/failed"; return 1; fi; effective | ports_of > "$FIXTURE/live";; *) return 1;; esac; }
 if [[ $MOCK_CASE == baduser ]]; then main "../evil"; else main ly2u; fi
 MOCK
     if [[ $expected == pass && $rc != 0 || $expected == fail && $rc == 0 ]]; then cat "$f/output" >&2; echo "unexpected exit for $name: $rc" >&2; exit 1; fi
@@ -73,6 +75,7 @@ MOCK
         addport) [[ $(cat "$f/live") == $'22\n21444' && $(cat "$f/calls") == 'reload ssh.service' ]];;
         defaultauth) grep -Fxq 'PasswordAuthentication no' "$f/sshd_config"; [[ $(cat "$f/live") == 22 && $(cat "$f/calls") == 'reload ssh.service' ]];;
         multi) [[ $(cat "$f/live") == $'21444\n21445' ]]; grep -Fxq '# SSH Manager: Port 22' "$f/sshd_config"; grep -Fxq '# SSH Manager: Port 21445' "$f/sshd_config.d/original.conf"; grep -Fxq 'X11Forwarding no' "$f/sshd_config.d/original.conf"; [[ $(cat "$f/sshd_config.d/00-ssh-manager-ports.conf") == $'# Managed by SSH Manager v2\nPort 21444\nPort 21445' ]]; [[ $(cat "$f/calls") == $'reload ssh.service\nreload ssh.service' ]];;
+        rollbackfail) cmp "$f/original" "$f/sshd_config"; cmp "$f/original.key" "$f/keys/authorized_keys"; grep -Fq '回滚未完全成功' "$f/output";;
         fetchfail|nokeys|fallbackreject|manualreject|fallbackredirect|fallbackinvalid|baduser) cmp "$f/original" "$f/sshd_config"; cmp "$f/original.key" "$f/keys/authorized_keys"; [[ ! -s $f/calls ]]; if grep -q '请输入新端口' "$f/output"; then exit 1; fi;;
         cancel|syntax|reloadfail|replacecancel|replaceportcancel) cmp "$f/original" "$f/sshd_config"; cmp "$f/original.key" "$f/keys/authorized_keys"; [[ ! -e $f/sshd_config.d/00-ssh-manager-ports.conf ]]; if [[ $name == cancel ]]; then [[ $(cat "$f/live") == $'22\n21445' ]]; grep -Fxq 'Port 21445' "$f/sshd_config.d/original.conf"; else [[ $(cat "$f/live") == 22 ]]; fi; grep -q '已恢复原配置' "$f/output";;
     esac
@@ -96,7 +99,7 @@ MOCK
     if [[ $name == badmode ]]; then grep -Fq '请输入 1 或 2' "$f/output"; fi
     if [[ $name == replacecancel || $name == replaceportcancel ]]; then grep -Fxq 'ssh-ed25519 OLD old' "$f/keys/authorized_keys"; fi
     case $name in
-        keyonly|multikey|badchoice|defaultauth|multi|cancel|syntax|reloadfail|replace|replacecancel|replaceportcancel|duplicate|sameport|badmode|addport) [[ $(cat "$f/fetches") == 'https://github.com/ly2u.keys' ]];;
+        keyonly|multikey|badchoice|defaultauth|multi|cancel|syntax|reloadfail|rollbackfail|replace|replacecancel|replaceportcancel|duplicate|sameport|badmode|addport) [[ $(cat "$f/fetches") == 'https://github.com/ly2u.keys' ]];;
         baduser) [[ ! -e $f/fetches ]];;
         *) [[ $(cat "$f/fetches") == $'https://github.com/ly2u.keys\nhttps://ly2u.com/keys/ly2u' ]];;
     esac
@@ -108,6 +111,15 @@ MOCK
     esac
     if [[ $name == fallbackmulti ]]; then grep -Fq '已选择公钥 [2]' "$f/output"; if grep -q 'ssh-ed25519 OTHER' "$f/keys/authorized_keys"; then exit 1; fi; fi
     if [[ $name == manualinvalid ]]; then grep -Fq '公钥格式无效' "$f/output"; fi
+    [[ $(cat "$f/ssh-manager-backup.user/data") == untouched ]]
+    if [[ $name == rollbackfail ]]; then
+        b=$(cat "$f/backup-paths"); [[ -d $b && -s $b/manifest.tsv && $(stat -c %a "$b") == 700 ]]; grep -Fq "$b" "$f/output"
+    else
+        if compgen -G "$f/ly2u-ssh-manager.*" >/dev/null; then echo "unexpected retained backup: $name" >&2; exit 1; fi
+    fi
+    if [[ $name == duplicate ]]; then [[ ! -e $f/backup-paths ]]; fi
+    if [[ $name == keyonly || $name == replacecancel ]]; then [[ -s $f/backup-paths ]]; fi
+    if compgen -G "$f/ly2u-ssh-work.*" >/dev/null; then exit 1; fi
     printf 'PASS workflow %s\n' "$name"
 }
 case_run keyonly pass '' '' n ''
@@ -139,4 +151,5 @@ case_run sameport pass '' 22 n y
 case_run badmode pass 3 1 '' n y
 case_run addport pass '' '22,21444' n y
 case_run fallbackreplace pass 2 '' n y
-printf 'All 29 workflow tests passed (mocked SSH/systemd).\n' 
+case_run rollbackfail fail 2 '' '' n
+printf 'All 30 workflow tests passed (mocked SSH/systemd).\n' 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# SSH Manager v2.3.1 — Bash + standard Debian/Ubuntu system utilities
+# SSH Manager v2.3.2 — Bash + standard Debian/Ubuntu system utilities
 set -Eeuo pipefail
 export LC_ALL=C
 MAIN=/etc/ssh/sshd_config
@@ -12,7 +12,7 @@ SSHD=/usr/sbin/sshd
 SSH_DEFAULT=/etc/default/ssh
 LOCK=/run/lock/ssh-manager.lock
 RUNDIR=/run/sshd
-BACKUP_BASE=/root
+BACKUP_BASE=/var/tmp
 
 require_root() { (( EUID==0 )) || fail '请以 root 运行'; }
 open_terminal() { exec 3<>/dev/tty || fail '需要交互终端'; }
@@ -163,6 +163,7 @@ tx_write() {
     [[ ! -L $p && ( ! -e $p || -f $p ) ]] || fail "拒绝写入非普通文件：$p"
     if [[ -f $p ]] && cmp -s "$p" "$src"; then return 0; fi
     if [[ ! ${SAVED[$p]+yes} ]]; then
+        if [[ -z $BACKUP ]]; then BACKUP=$(mktemp -d "$BACKUP_BASE/ly2u-ssh-manager.XXXXXX") || fail '无法创建临时备份'; fi
         b=NEW; if [[ -e $p ]]; then b="$BACKUP/${#ORDER[@]}"; cp -a -- "$p" "$b"; fi
         printf '%s\t%s\n' "$p" "$b" >> "$BACKUP/manifest.tsv"
         SAVED[$p]=$b; ORDER+=("$p")
@@ -199,7 +200,10 @@ cleanup() {
         error '操作失败或取消，正在恢复原配置…'
         restore || bad=1
         if (( TOUCHED )); then apply "$PORT_TOUCHED" "$OLD_SOCKET" || bad=1; wait_ports "$OLD" || bad=1; fi
-        if (( bad )); then error "回滚未完全成功，请通过控制台恢复：$BACKUP"; else success "已恢复原配置，备份：$BACKUP"; fi
+        if (( bad )); then error "回滚未完全成功，请通过控制台恢复：$BACKUP"; else success "已恢复原配置"; fi
+    fi
+    if (( ! bad )) && [[ -n ${BACKUP:-} ]]; then
+        if ! rm -rf -- "$BACKUP"; then warn "临时备份清理失败：$BACKUP"; fi
     fi
     [[ -z ${WORK:-} ]] || rm -rf -- "$WORK"
     exit "$rc"
@@ -299,7 +303,7 @@ main() {
     if (( ! SOCK )); then active "$SERVICE" || fail '未运行标准 SSH 服务'; fi
     "$SSHD" -t; d=$(effective); configured=$(ports_of <<< "$d"); OLD=$(actual); [[ -n $OLD ]] || fail '无法确认实际监听端口'
     if (( SOCK )); then OLD_SOCKET=$(socket_ports); [[ $OLD_SOCKET == "$OLD" ]] || fail 'Socket 与实际监听不一致'; fi
-    info 'SSH Manager v2.3.1（纯 Bash）'
+    info 'SSH Manager v2.3.2（纯 Bash）'
     warn '仅在作者已有环境测试，不保证其他环境兼容。'
     warn '请勿关闭当前 SSH 窗口，另开窗口验证登录后再关闭；建议备好救援控制台。'
     user=${1:-}; if [[ -z $user ]]; then ask '请输入 GitHub 用户名：'; user=$REPLY; fi; choose_key "$user"
@@ -333,8 +337,8 @@ main() {
     awk '$1=="authorizedkeysfile" {for(i=2;i<=NF;i++)if($i==".ssh/authorized_keys"||$i=="/root/.ssh/authorized_keys"||$i=="%h/.ssh/authorized_keys")ok=1} END{exit !ok}' <<< "$d" || fail '非标准 AuthorizedKeysFile'
     keydir=${AUTH%/*}; [[ ! -L $keydir && ! -L $AUTH ]] || fail '授权密钥路径为符号链接'
     if [[ ! -d $keydir ]]; then mkdir -m 700 -p "$keydir"; fi
-    WORK=$(mktemp -d "$BACKUP_BASE/ssh-manager-work.XXXXXX"); BACKUP=$(mktemp -d "$BACKUP_BASE/ssh-manager-backup.XXXXXX")
     trap 'cleanup $?' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+    WORK=$(mktemp -d "$BACKUP_BASE/ly2u-ssh-work.XXXXXX")
     if [[ -n $target ]]; then port_plan "$target"; fi # preflight before touching authorized_keys
     if (( KEY_MODE==2 )); then
         printf '%s\n' "$KEY" > "$WORK/key"
@@ -373,6 +377,5 @@ main() {
     success '配置成功！'
     echo "SSH 端口：$(fmt "$(actual)")"
     echo "密码认证：$(awk '$1=="passwordauthentication"{print $2}' <<< "$d")"
-    echo "备份目录：$BACKUP"
 }
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi
