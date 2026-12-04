@@ -1,4 +1,6 @@
-/dist/
-/node_modules/
-.env*
-*.tar.gz
+__pycache__/
+*.pyc
+.env
+.env.*
+node_modules/
+.wrangler/

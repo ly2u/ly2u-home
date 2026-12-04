@@ -1,112 +1,428 @@
-<!doctype html>
-<html lang="zh-CN">
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="LY 的个人主页。随笔、项目、研究，以及仍在发生的想法。">
-  <meta name="theme-color" content="#11110f">
-  <title>LY → U · 林野的个人站</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title id="pageTitle">LY2U</title>
+  <meta name="description" content="Personal portal of LY: Bridging physical structures and digital workflows.">
+
+  <!-- 内联 SVG Favicon（与头像完全一致的力学拓扑图标） -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='26' fill='%230e0f12'/%3E%3Cpath d='M28 36L60 60L92 36' fill='none' stroke='%2338bdf8' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M60 60L60 92L88 92' fill='none' stroke='%2334d399' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='60' cy='60' r='6' fill='%23ffffff'/%3E%3Ccircle cx='28' cy='36' r='4' fill='%23ffffff'/%3E%3Ccircle cx='92' cy='36' r='4' fill='%23ffffff'/%3E%3C/svg%3E">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+          },
+          colors: {
+            canvas: {
+              light: '#fbfbfb',
+              dark: '#0e0f12',
+            },
+            surface: {
+              light: '#ffffff',
+              dark: '#16181d',
+            },
+            border: {
+              light: '#e5e7eb',
+              dark: '#232730',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    ::selection {
+      background: #2563eb;
+      color: #ffffff;
+    }
+    .grid-pattern {
+      background-size: 32px 32px;
+      background-image: 
+        linear-gradient(to right, rgba(120, 120, 120, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(120, 120, 120, 0.05) 1px, transparent 1px);
+    }
+  </style>
 </head>
-<body id="top">
-  <a class="skip-link" href="#dispatches">跳到内容</a>
 
-  <header class="masthead">
-    <a class="wordmark" href="/" aria-label="LY to U 首页">
-      <span>LY</span><span class="wordmark-arrow">→</span><span>U</span>
-    </a>
-    <nav aria-label="主要导航">
-      <a href="#dispatches">发送中</a>
-      <a href="#about">关于</a>
-      <a href="https://blog.ly2u.com">博客 ↗</a>
-    </nav>
-  </header>
+<body class="bg-canvas-light dark:bg-canvas-dark text-neutral-800 dark:text-neutral-200 font-sans antialiased min-h-screen transition-colors duration-300 grid-pattern flex flex-col justify-between">
 
-  <main>
-    <section class="signal-hero" aria-labelledby="hero-title">
-      <div class="status-line">
-        <span><i aria-hidden="true"></i> PERSONAL TRANSMISSION</span>
-        <span>SHANGHAI · <time id="clock">--:--:--</time></span>
-      </div>
+  <!-- Main Container -->
+  <div class="w-full max-w-5xl mx-auto px-6 py-10 lg:py-16 flex-1 flex flex-col">
 
-      <div class="signal-mark" aria-hidden="true">
-        <span class="sender">LY</span>
-        <span class="route"><i class="packet">2</i></span>
-        <span class="receiver">U</span>
-      </div>
-
-      <div class="hero-copy">
-        <h1 id="hero-title">把途中想到的，<br>送到这里。</h1>
-        <p>这里以我为中心，却不止关于我。它收集随笔、项目、研究，也保留那些还没有名字的念头。</p>
-      </div>
-
-      <a class="scroll-cue" href="#dispatches">
-        <span>向下接收</span>
-        <span aria-hidden="true">↓</span>
+    <!-- Top Bar: Quick Controls -->
+    <div class="w-full flex items-center justify-between pb-8 border-b border-border-light dark:border-border-dark mb-10">
+      <a href="/" class="flex items-center gap-2 group">
+        <span class="font-mono text-base font-semibold tracking-wider text-neutral-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+          ly2u<span class="text-neutral-400 dark:text-neutral-600">.com</span>
+        </span>
       </a>
-    </section>
 
-    <section class="dispatches" id="dispatches" aria-label="内容入口">
-      <article class="dispatch dispatch-notes">
-        <div class="dispatch-meta">
-          <span>01</span>
-          <span>WORDS / 随笔</span>
-          <span>持续更新</span>
-        </div>
-        <div class="dispatch-body">
-          <h2>一些没有<br>标准答案的记录。</h2>
-          <p>日常的切片、偶然的发现，以及那些值得被记住一会儿的感受。</p>
-          <a class="dispatch-link" href="https://blog.ly2u.com">读随笔 <span>↗</span></a>
-        </div>
-        <p class="side-note">LY2U / DISPATCHES</p>
-      </article>
+      <!-- Controls: Language & Theme -->
+      <div class="flex items-center gap-3 font-mono text-xs">
+        <button id="langToggle" class="px-2.5 py-1 rounded-md border border-border-light dark:border-border-dark hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors">
+          <span id="langLabel">English</span>
+        </button>
 
-      <article class="dispatch dispatch-project">
-        <div class="dispatch-meta">
-          <span>02</span>
-          <span>MAKING / 项目</span>
-          <span>正在发生</span>
-        </div>
-        <div class="project-lockup">
-          <p>NOW BUILDING</p>
-          <h2>七嘴<span>AI</span></h2>
-          <p class="project-description">让不同的 AI 坐到同一张桌前，不急着达成共识，先把问题说透。</p>
-          <a class="dark-link" href="https://7zui.com">去看看 <span>↗</span></a>
-        </div>
-        <div class="orbit" aria-hidden="true"><span></span><span></span><span></span><b>?</b></div>
-      </article>
-
-      <article class="dispatch dispatch-research">
-        <div class="dispatch-meta">
-          <span>03</span>
-          <span>THINKING / 研究</span>
-          <span>开放问题</span>
-        </div>
-        <div class="question-list">
-          <p><span>Q1</span> 怎样让工具拓展人的判断，而不是替代判断？</p>
-          <p><span>Q2</span> 什么值得被长期保存，什么应该允许消失？</p>
-          <p><span>Q3</span> 一个小项目，怎样长成一段有用的公共记忆？</p>
-        </div>
-        <p class="research-statement">问题比答案<br>活得更久。</p>
-      </article>
-    </section>
-
-    <section class="about" id="about">
-      <div class="about-label">ABOUT THIS PLACE</div>
-      <p>ly2u 读作 <em>LY to you</em>。它是一条从我到你的路，也是我在互联网上持续更新的坐标。</p>
-      <div class="about-links">
-        <a href="https://github.com/isxylo">GitHub ↗</a>
-        <a href="https://bijiy.com">笔记与长文 ↗</a>
+        <button id="themeToggle" class="p-1.5 rounded-md border border-border-light dark:border-border-dark hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors" aria-label="Toggle theme">
+          <svg id="sunIcon" class="w-4 h-4 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <svg id="moonIcon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button>
       </div>
-      <p class="closing" aria-label="From LY, to you">FROM <span>LY,</span><br>TO <span>U.</span></p>
-      <footer>
-        <span>© <span id="year">2026</span> LY</span>
-        <a href="#top">回到开头 ↑</a>
-      </footer>
-    </section>
-  </main>
+    </div>
 
-  <script src="/app.js" defer></script>
+    <!-- Layout Grid: 1/3 Left Sidebar + 2/3 Right Content -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start flex-1">
+
+      <!-- ================= LEFT COLUMN: Profile Sidebar (1/3 Width) ================= -->
+      <aside class="lg:col-span-4 lg:sticky lg:top-10 flex flex-col gap-6">
+        
+        <!-- Header Row: Avatar + Actions (GitHub & Mail) -->
+        <div class="flex items-center justify-between">
+          
+          <!-- Geometric Minimal Avatar -->
+          <div class="w-16 h-16 rounded-2xl overflow-hidden shadow-sm flex items-center justify-center bg-[#0e0f12] border border-neutral-800 flex-shrink-0">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="w-full h-full">
+              <defs>
+                <linearGradient id="avatarBg" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#181a20" />
+                  <stop offset="100%" stop-color="#0b0c0e" />
+                </linearGradient>
+                <linearGradient id="strutGradient" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#3b82f6" />
+                  <stop offset="100%" stop-color="#10b981" />
+                </linearGradient>
+                <filter id="nodeGlow" x="-20%" y="-20%" width="140%" height="140%">
+                  <feGaussianBlur stdDeviation="2" result="blur" />
+                  <feComposite in="SourceGraphic" in2="blur" operator="over" />
+                </filter>
+              </defs>
+
+              <rect width="120" height="120" fill="url(#avatarBg)" />
+              <rect width="118" height="118" x="1" y="1" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1" rx="25" />
+
+              <!-- Finite Element / Coordinate Grid -->
+              <g stroke="rgba(255,255,255,0.06)" stroke-width="0.8" stroke-dasharray="2 3">
+                <line x1="24" y1="20" x2="24" y2="100" />
+                <line x1="60" y1="16" x2="60" y2="104" />
+                <line x1="96" y1="20" x2="96" y2="100" />
+                <line x1="20" y1="60" x2="100" y2="60" />
+                <line x1="20" y1="92" x2="100" y2="92" />
+              </g>
+
+              <!-- Cable & Tension Lines -->
+              <g stroke="rgba(59, 130, 246, 0.3)" stroke-width="1">
+                <line x1="28" y1="36" x2="60" y2="60" />
+                <line x1="92" y1="36" x2="60" y2="60" />
+                <line x1="60" y1="60" x2="60" y2="92" />
+                <line x1="28" y1="92" x2="60" y2="60" stroke-dasharray="3 3" />
+              </g>
+
+              <!-- Core L & Y Mechanics Framework -->
+              <path d="M 28 36 L 60 60 L 92 36" fill="none" stroke="url(#strutGradient)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M 60 60 L 60 92 L 88 92" fill="none" stroke="url(#strutGradient)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+
+              <!-- Connection Nodes -->
+              <circle cx="28" cy="36" r="3" fill="#ffffff" />
+              <circle cx="28" cy="36" r="5.5" fill="none" stroke="#3b82f6" stroke-width="1.5" />
+              <circle cx="92" cy="36" r="3" fill="#ffffff" />
+              <circle cx="92" cy="36" r="5.5" fill="none" stroke="#10b981" stroke-width="1.5" />
+              <circle cx="88" cy="92" r="3" fill="#10b981" />
+
+              <!-- Main Hinge Glow Node -->
+              <g filter="url(#nodeGlow)">
+                <circle cx="60" cy="60" r="4.5" fill="#ffffff" />
+                <circle cx="60" cy="60" r="7.5" fill="none" stroke="#38bdf8" stroke-width="1.5" opacity="0.85" />
+              </g>
+            </svg>
+          </div>
+
+          <!-- Icon Action Group -->
+          <div class="flex items-center gap-2">
+            <!-- GitHub SVG Icon -->
+            <a href="https://github.com/ly2u" target="_blank" rel="noopener" aria-label="GitHub" class="p-2 rounded-lg border border-border-light dark:border-border-dark text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+              </svg>
+            </a>
+
+            <!-- Mail SVG Icon -->
+            <a href="/cdn-cgi/l/email-protection#09686d6460674965703b7c276a6664" aria-label="Send Email" class="p-2 rounded-lg border border-border-light dark:border-border-dark text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+              </svg>
+            </a>
+          </div>
+        </div>
+
+        <!-- Name & Tagline -->
+        <div>
+          <h2 class="text-xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-50" data-i18n="name">
+            LY
+          </h2>
+          <p class="text-xs font-mono text-blue-600 dark:text-blue-400 mt-1" data-i18n="tagline">
+            桥梁工程师 · 数字工匠
+          </p>
+        </div>
+
+        <!-- Bio Summary -->
+        <p class="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed font-normal" data-i18n="bio_short">
+          深耕桥梁工程与力学计算，业余投身大模型工作流、自动化脚本与自建服务。在物理结构与数字世界之间寻找最优解。
+        </p>
+
+        <!-- Meta Info List -->
+        <div class="flex flex-col gap-2 pt-4 border-t border-border-light dark:border-border-dark text-xs font-mono text-neutral-500">
+          <div class="flex items-center gap-2.5">
+            <span class="w-4 text-center">📍</span>
+            <span data-i18n="meta_location">中国 · 长沙</span>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <span class="w-4 flex items-center justify-center">
+              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            </span>
+            <span class="text-emerald-600 dark:text-emerald-400" data-i18n="status">在建与沉淀中</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ================= RIGHT COLUMN: Content Stream (2/3 Width) ================= -->
+      <section class="lg:col-span-8 flex flex-col gap-10">
+
+        <!-- 01. The Statement -->
+        <div class="flex flex-col gap-3">
+          <div class="text-xs font-mono text-neutral-400 uppercase tracking-widest" data-i18n="phil_heading">
+            理念与切片
+          </div>
+          <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-50 leading-snug">
+            <span class="font-mono text-blue-600 dark:text-blue-400 font-normal">L.Y. -> You.</span><br>
+            <span data-i18n="hero_title">在物理工程与数字工作流之间搭建桥梁。</span>
+          </h1>
+          <div class="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed flex flex-col gap-2.5 pt-2">
+            <p data-i18n="about_p1">
+              主业长期与钢构、索力、计算模型及复杂工程工艺打交道。出于对工程效率的偏执，我在工作之外持续探索软件与自动化的边界。
+            </p>
+            <p data-i18n="about_p2">
+              我相信优秀的工具应当消除机械琐碎的消耗，把复杂的工作做简单。LY2U 是我公开的数字切片与实践窗口：记录力学本质，交付实用工具，也留存长期思考。
+            </p>
+          </div>
+        </div>
+
+        <!-- 02. Gateways (Portals) -->
+        <div class="flex flex-col gap-4 pt-4 border-t border-border-light dark:border-border-dark">
+          <div class="text-xs font-mono text-neutral-500 uppercase tracking-widest" data-i18n="portals_heading">
+            核心入口
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            
+            <!-- Card 1: Blog (部署中状态) -->
+            <div class="p-5 rounded-xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark">
+              <div class="flex items-center justify-between text-xs font-mono text-neutral-500 mb-2">
+                <span>01</span>
+                <span class="font-mono text-[10px] uppercase text-amber-600 dark:text-amber-400" data-i18n="badge_blog_status">部署中</span>
+              </div>
+              <h3 class="font-medium text-neutral-900 dark:text-white text-base mb-1" data-i18n="card_blog_title">
+                随笔与博客
+              </h3>
+              <p class="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed" data-i18n="card_blog_desc">
+                正在筹备部署中。记录技术探索、思维切片与长效思考，近期上线。
+              </p>
+            </div>
+
+            <!-- Card 2: Lab & Projects -->
+            <div class="p-5 rounded-xl border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark">
+              <div class="flex items-center justify-between text-xs font-mono text-neutral-500 mb-2">
+                <span>02</span>
+                <span class="font-mono text-[10px] uppercase text-emerald-600 dark:text-emerald-400" data-i18n="badge_lab_status">进行中</span>
+              </div>
+              <h3 class="font-medium text-neutral-900 dark:text-white text-base mb-1" data-i18n="card_lab_title">
+                实验与自动化工具集
+              </h3>
+              <p class="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed" data-i18n="card_lab_desc">
+                从参数化建模插件到本地大模型 Agent 探索，构建消除琐碎工序的工程生产力工具。
+              </p>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- 03. Focus Areas / Radar -->
+        <div class="flex flex-col gap-4 pt-4 border-t border-border-light dark:border-border-dark">
+          <div class="text-xs font-mono text-neutral-500 uppercase tracking-widest" data-i18n="focus_title">
+            关注领域
+          </div>
+          <div class="flex flex-wrap gap-2 text-xs font-mono" id="focusTags">
+            <!-- 动态填充 -->
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="w-full max-w-5xl mx-auto px-6 py-8 border-t border-border-light dark:border-border-dark flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-neutral-500">
+    <div class="flex items-center gap-3">
+      <span>© 2026 LY2U</span>
+      <span>·</span>
+      <span data-i18n="footer_craft">以代码与混凝土构筑。</span>
+    </div>
+
+    <!-- 右下角契合 MWEQ 最新品牌概念的跳转链接 -->
+    <div>
+      <a href="https://mweq.com" target="_blank" rel="noopener" class="group inline-flex items-center gap-1.5 text-neutral-400 dark:text-neutral-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+        <span class="inline-block w-1.5 h-1.5 rounded-full bg-blue-500/80"></span>
+        <span data-i18n="footer_mweq">MWEQ · 认识自己，理解他人。</span>
+        <span class="opacity-0 group-hover:opacity-100 -translate-x-1 group-hover:translate-x-0 transition-all">↗</span>
+      </a>
+    </div>
+  </footer>
+
+  <!-- Translation & Theme Scripts -->
+  <script data-cfasync="false" src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"></script><script>
+    const i18nData = {
+      zh: {
+        pageTitle: "LY2U",
+        name: "LY",
+        tagline: "桥梁工程师 · 数字工匠",
+        bio_short: "深耕桥梁工程与力学计算，业余投身大模型工作流、自动化脚本与自建服务。在物理结构与数字世界之间寻找最优解。",
+        meta_location: "中国 · 长沙",
+        status: "在建与沉淀中",
+        phil_heading: "理念与切片",
+        hero_title: "在物理工程与数字工作流之间搭建桥梁。",
+        about_p1: "主业长期与钢构、索力、计算模型及复杂工程工艺打交道。出于对工程效率的偏执，我在工作之外持续探索软件与自动化的边界。",
+        about_p2: "我相信优秀的工具应当消除机械琐碎的消耗，把复杂的工作做简单。LY2U 是我公开的数字切片与实践窗口：记录力学本质，交付实用工具，也留存长期思考。",
+        portals_heading: "核心入口",
+        card_blog_title: "随笔与博客",
+        card_blog_desc: "正在筹备部署中。记录技术探索、思维切片与长效思考，近期上线。",
+        badge_blog_status: "部署中",
+        card_lab_title: "实验与自动化工具集",
+        card_lab_desc: "从参数化建模插件到本地大模型 Agent 探索，构建消除琐碎工序的工程生产力工具。",
+        badge_lab_status: "进行中",
+        focus_title: "关注领域",
+        tags: [
+          "# 桥梁力学与结构工程",
+          "# 工程自动化",
+          "# 本地大模型与多智能体",
+          "# 自建网络与私有云",
+          "# 网络安全与隧道架构",
+          "# 结构化知识管理"
+        ],
+        footer_craft: "以代码与混凝土构筑。",
+        footer_mweq: "MWEQ · 认识自己，理解他人。",
+        langLabel: "English"
+      },
+      en: {
+        pageTitle: "LY2U",
+        name: "LY",
+        tagline: "Bridge Engineer & Digital Craftsman",
+        bio_short: "Bridge structural engineer by day, exploring local LLM workflows, automation tools, and self-hosted infrastructure by night.",
+        meta_location: "Changsha, China",
+        status: "Building & Reflecting",
+        phil_heading: "Philosophy & Context",
+        hero_title: "Bridging physical structures and digital workflows.",
+        about_p1: "Tackling engineering mechanics, structural modeling, and construction technologies by day. Driven by pragmatic efficiency, I spend my spare time pushing the edges of software and automation.",
+        about_p2: "I believe good tools should eliminate friction and make complex work straightforward. LY2U is my open digital workbench: bridging physical structures with digital tools, and sharing long-term thoughts.",
+        portals_heading: "Portals",
+        card_blog_title: "Writing & Blog",
+        card_blog_desc: "Currently deploying. Curated essays, technical reflections, and long-term notes coming soon.",
+        badge_blog_status: "DEPLOYING",
+        card_lab_title: "Lab & Automation Tools",
+        card_lab_desc: "Parametric workflows, local LLM orchestration, and pragmatic tools for making work easier.",
+        badge_lab_status: "ACTIVE EXPERIMENTS",
+        focus_title: "Focus Areas",
+        tags: [
+          "# Structural Mechanics",
+          "# Engineering Automation",
+          "# Local LLMs & Multi-Agent",
+          "# Self-Hosting Infrastructure",
+          "# Network Security & Protocols",
+          "# Structured PKM"
+        ],
+        footer_craft: "Crafted with code and concrete.",
+        footer_mweq: "MWEQ · Know yourself. Understand others.",
+        langLabel: "中文"
+      }
+    };
+
+    let currentLang = localStorage.getItem('site_lang') || (navigator.language.startsWith('zh') ? 'zh' : 'en');
+
+    function updateLanguage(lang) {
+      currentLang = lang;
+      localStorage.setItem('site_lang', lang);
+      document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+      document.getElementById('pageTitle').textContent = i18nData[lang].pageTitle;
+
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (i18nData[lang][key]) {
+          el.textContent = i18nData[lang][key];
+        }
+      });
+
+      const tagsContainer = document.getElementById('focusTags');
+      tagsContainer.innerHTML = '';
+      i18nData[lang].tags.forEach(tag => {
+        const span = document.createElement('span');
+        span.className = "px-3 py-1.5 rounded-md bg-neutral-100 dark:bg-neutral-800/80 text-neutral-700 dark:text-neutral-300 transition-colors";
+        span.textContent = tag;
+        tagsContainer.appendChild(span);
+      });
+
+      document.getElementById('langLabel').textContent = i18nData[lang].langLabel;
+    }
+
+    document.getElementById('langToggle').addEventListener('click', () => {
+      updateLanguage(currentLang === 'zh' ? 'en' : 'zh');
+    });
+
+    // Theme Switch
+    const htmlEl = document.documentElement;
+    const sunIcon = document.getElementById('sunIcon');
+    const moonIcon = document.getElementById('moonIcon');
+
+    function initTheme() {
+      const savedTheme = localStorage.getItem('site_theme');
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      
+      if (savedTheme === 'dark' || (!savedTheme && prefersDark)) {
+        htmlEl.classList.add('dark');
+        sunIcon.classList.remove('hidden');
+        moonIcon.classList.add('hidden');
+      } else {
+        htmlEl.classList.remove('dark');
+        sunIcon.classList.add('hidden');
+        moonIcon.classList.remove('hidden');
+      }
+    }
+
+    document.getElementById('themeToggle').addEventListener('click', () => {
+      const isDark = htmlEl.classList.toggle('dark');
+      localStorage.setItem('site_theme', isDark ? 'dark' : 'light');
+      sunIcon.classList.toggle('hidden', !isDark);
+      moonIcon.classList.toggle('hidden', isDark);
+    });
+
+    // Init Execution
+    initTheme();
+    updateLanguage(currentLang);
+  </script>
 </body>
 </html>
