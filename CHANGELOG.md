@@ -1,5 +1,13 @@
 # Changelog
 
+## SSH Manager v2.1 — testing
+
+- Replace the Python runtime implementation with Bash and standard system utilities; no automatic package installation.
+- Preserve existing port detection, single-source edits, multi-source consolidation, comma-separated port sets and default password-authentication disabling.
+- Keep staged key/port changes, backup, rollback, and actual-listener checks for standard ssh.service and supported ssh.socket setups.
+- Reject ambiguous configuration and custom launch parameters before applying changes.
+- Replace Python build tests with 25 Bash configuration/function checks and 6 simulated end-to-end workflow checks; all pass locally. Real Debian/Ubuntu SSH connection tests remain pending.
+
 ## SSH Manager v2.0 — testing
 
 - Detect current session, parsed configuration and live listeners independently.

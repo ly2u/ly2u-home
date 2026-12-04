@@ -1,346 +1,304 @@
 #!/bin/bash
-# SSH Manager v2.0 — Debian / Ubuntu, Python 3 + OpenSSH + systemd
-set -eu
-command -v python3 >/dev/null || { echo '需要 Python 3，请先安装 python3'; exit 1; }
-exec python3 - "$@" <<'PY'
-import os, sys, re, glob, shlex, subprocess, pathlib, tempfile, shutil, stat, time, select, signal, fcntl, difflib
-from pathlib import Path
-MAIN = Path('/etc/ssh/sshd_config')
-MANAGED = MAIN.parent / 'sshd_config.d/00-ssh-manager-ports.conf'
-AUTH = Path('/root/.ssh/authorized_keys')
-SOCKET = Path('/etc/systemd/system/ssh.socket.d/zz-ssh-manager-ports.conf')
-MARK = '# Managed by SSH Manager v2\n'
+# SSH Manager v2.1 — Bash + standard Debian/Ubuntu system utilities
+set -Eeuo pipefail
+export LC_ALL=C
+MAIN=/etc/ssh/sshd_config
+MANAGED=/etc/ssh/sshd_config.d/00-ssh-manager-ports.conf
+AUTH=/root/.ssh/authorized_keys
+SOCKET=/etc/systemd/system/ssh.socket.d/zz-ssh-manager-ports.conf
+MARK='# Managed by SSH Manager v2'
+SERVICE=ssh.service
+SSHD=/usr/sbin/sshd
+SSH_DEFAULT=/etc/default/ssh
+LOCK=/run/lock/ssh-manager.lock
+RUNDIR=/run/sshd
+BACKUP_BASE=/root
 
-class Error(Exception): pass
+require_root() { (( EUID==0 )) || fail '请以 root 运行'; }
+open_terminal() { exec 3<>/dev/tty || fail '需要交互终端'; }
 
-def run(*args, check=True, data=None):
-    p = subprocess.run(args, input=data, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45)
-    if check and p.returncode: raise Error(f'{" ".join(args)}: {p.stderr.strip() or p.stdout.strip()}')
-    return p.stdout.strip() if check else p
-
-def ask(msg, timeout=None):
-    with open('/dev/tty', 'r', encoding='utf-8') as tty, open('/dev/tty', 'w', encoding='utf-8') as output:
-        output.write(msg); output.flush()
-        if timeout is not None and not select.select([tty], [], [], timeout)[0]:
-            raise Error('确认超时，取消本次配置变更')
-        line = tty.readline()
-        if not line: raise Error('终端已关闭')
-        return line.strip()
-
-def yes(msg, default=True, timeout=None):
-    while True:
-        v=ask(msg, timeout).lower()
-        if not v: return default
-        if v in ('y','yes'): return True
-        if v in ('n','no'): return False
-        print('请输入 y 或 n。')
-
-def parse_ports(s):
-    s=s.strip().replace('，', ',')
-    if not s: return []
-    if not re.fullmatch(r'[0-9]{1,5}(?:\s*,\s*[0-9]{1,5})*', s): raise Error('格式错误：使用中英文逗号分隔整数')
-    p=sorted(set(int(x.strip()) for x in s.split(',')))
-    if not all(1<=x<=65535 for x in p): raise Error('端口范围为 1–65535')
-    return p
-
-def tokens(line):
-    # OpenSSH accepts keyword=value as well as whitespace. Reject complex forms rather than guess.
-    t=shlex.split(line, comments=True, posix=True)
-    if t and '=' in t[0]:
-        a,b=t[0].split('=',1); t=[a]+([b] if b else [])+t[1:]
-    if len(t)>1 and t[1]=='=': t.pop(1)
-    return t
-
-def scan(main=MAIN, overlays=None):
-    overlays=overlays or {}; files={}; ports={}; directives=[]; seen=set()
-    def visit(path, depth=0, conditional=False):
-        path=Path(path)
-        if depth>16 or path in seen: raise Error(f'重复或嵌套过深的 Include：{path}，拒绝自动修改')
-        if path.is_symlink() or not path.is_file(): raise Error(f'非普通配置文件：{path}')
-        if main.parent.resolve() not in path.resolve().parents: raise Error(f'配置位于 SSH 目录外：{path}')
-        seen.add(path); content=overlays.get(path,path.read_text()); files[path]=content
-        match=conditional
-        for i,line in enumerate(content.splitlines(keepends=True)):
-            t=tokens(line)
-            if not t: continue
-            k=t[0].lower(); args=t[1:]
-            if k=='match': match=True
-            directives.append((path,i,k,args,match))
-            if k=='include':
-                if match: raise Error('存在 Match 条件内的 Include，拒绝自动修改')
-                for pattern in args:
-                    pat=str(Path(pattern) if os.path.isabs(pattern) else main.parent / pattern)
-                    for f in sorted(glob.glob(pat)): visit(Path(f),depth+1,match)
-            if k=='port':
-                if match or len(args)!=1 or not args[0].isdigit(): raise Error(f'复杂 Port 指令：{path}:{i+1}')
-                ports.setdefault(path,[]).append((i,int(args[0])))
-    visit(main)
-    return files,ports,directives
-
-def port_plan(files, sources, directives, target, main=MAIN, managed=MANAGED):
-    for p,i,k,a,m in directives:
-        if k=='listenaddress' or (k=='match' and any(x.lower()=='localport' for x in a)):
-            raise Error(f'{p}:{i+1} 存在 ListenAddress 或 Match LocalPort，拒绝自动改端口')
-    dest=next(iter(sources)) if len(sources)==1 else main if not sources else managed
-    out={}
-    block=''.join(f'Port {p}\n' for p in target)
-    if len(sources)>1:
-        if managed.exists() and (managed not in files or not files[managed].startswith(MARK) or any(p==managed and k!='port' for p,_,k,_,_ in directives)):
-            raise Error(f'管理文件已存在但不是本脚本创建：{managed}')
-        # Require an existing global include that will load our managed file.
-        if not any(k=='include' and not m and any(str(managed) in glob.glob(a if os.path.isabs(a) else str(main.parent/a)) or __import__('fnmatch').fnmatch(str(managed),a if os.path.isabs(a) else str(main.parent/a)) for a in args) for _,_,k,args,m in directives):
-            raise Error('没有加载统一管理文件的全局 Include，拒绝自动修改')
-    for p,entries in sources.items():
-        if p==dest: continue
-        lines=files[p].splitlines(keepends=True)
-        for i,_ in entries: lines[i]='# SSH Manager: '+lines[i]
-        out[p]=''.join(lines)
-    if dest==managed and len(sources)>1:
-        out[dest]=MARK+block
-    else:
-        lines=files[dest].splitlines(keepends=True)
-        indexes={i for i,_ in sources.get(dest,[])}
-        if indexes:
-            first=min(indexes)
-            out[dest]=''.join((block if i==first else '' if i in indexes else line) for i,line in enumerate(lines))
-        else: out[dest]=block+files[dest]
-    return {p:v for p,v in out.items() if files.get(p)!=v},dest
-
-def effective(sshd):
-    s=run(sshd,'-T'); d={}
-    for l in s.splitlines():
-        a=l.split(None,1)
-        if len(a)==2: d.setdefault(a[0],[]).append(a[1])
-    return d
-
-def ports_of(d): return sorted(set(int(x) for x in d.get('port',[])))
-
-def active(unit): return run('systemctl','is-active','--quiet',unit,check=False).returncode==0
-
-def listeners():
-    rows=run('ss','-H','-lntp').splitlines(); result=set(); allports=set()
-    for l in rows:
-        a=l.split()
-        if len(a)<5: continue
-        try: p=int(a[3].rsplit(':',1)[1])
-        except (ValueError,IndexError): continue
-        allports.add(p)
-        if re.search(r'"sshd(?:-session|-listener)?"',l): result.add(p)
-    return result,allports
-
-def socket_ports():
-    s=run('systemctl','show','ssh.socket','-p','Listen','--value')
-    p=set()
-    for a in re.findall(r'(\S+)\s+\(Stream\)',s):
-        try: p.add(int(a.rsplit(':',1)[-1]))
-        except ValueError: raise Error('非 TCP socket 监听，拒绝自动修改')
-    return p
-
-def actual(sock):
-    p,_=listeners()
-    if sock:
-        expected=socket_ports()
-        for l in run('ss','-H','-lntp').splitlines():
-            if '"systemd",pid=1,' not in l: continue
-            try: port=int(l.split()[3].rsplit(':',1)[1])
-            except (IndexError,ValueError): continue
-            if port in expected: p.add(port)
-    return sorted(p)
-
-def fmt(p): return ', '.join(map(str,p)) or '未知'
-
-def atomic(path, content):
-    if path.is_symlink(): raise Error(f'拒绝写入符号链接：{path}')
-    path.parent.mkdir(parents=True,exist_ok=True)
-    fd,tmp=tempfile.mkstemp(prefix='.ssh-manager-',dir=path.parent)
-    try:
-        if path.exists():
-            s=path.stat(); os.fchmod(fd,stat.S_IMODE(s.st_mode)); os.fchown(fd,s.st_uid,s.st_gid)
-        else: os.fchmod(fd,0o600 if path==AUTH else 0o644)
-        with os.fdopen(fd,'w') as f: f.write(content); f.flush(); os.fsync(f.fileno())
-        os.replace(tmp,path)
-    finally:
-        if os.path.exists(tmp): os.unlink(tmp)
-
-class Transaction:
-    def __init__(self):
-        self.dir=Path(tempfile.mkdtemp(prefix='ssh-manager-',dir='/root')); self.saved={}
-    def write(self,p,v):
-        if p not in self.saved:
-            if p.is_symlink(): raise Error(f'拒绝写入符号链接：{p}')
-            b=self.dir/str(len(self.saved))
-            if p.exists(): shutil.copy2(p,b); self.saved[p]=b
-            else: self.saved[p]=None
-            with (self.dir/'manifest.tsv').open('a') as f: f.write(f'{p}\t{self.saved[p] or "NEW"}\n')
-        atomic(p,v)
-    def restore(self):
-        for p,b in reversed(list(self.saved.items())):
-            if b is None: p.unlink(missing_ok=True)
-            else: atomic(p,b.read_text()); shutil.copystat(b,p)
-
-def apply(sshd,sock,service,port_change):
-    run(sshd,'-t')
-    if sock and port_change:
-        run('systemctl','daemon-reload')
-        # Stop the listener and its shared service together; existing sessions are retained by KillMode=process.
-        if active(service): run('systemctl','stop',service,'ssh.socket')
-        else: run('systemctl','stop','ssh.socket')
-        run('systemctl','start','ssh.socket')
-    elif active(service): run('systemctl','reload',service)
-    elif not sock: raise Error('SSH 服务未运行')
-
-def wait_ports(sock,want):
-    for _ in range(15):
-        if actual(sock)==sorted(want): return
-        time.sleep(.3)
-    raise Error(f'监听端口不符合预期：实际 {fmt(actual(sock))}；目标 {fmt(want)}')
-
-def validate_auth(d):
-    expected={'pubkeyauthentication':'yes','passwordauthentication':'no','kbdinteractiveauthentication':'no','authenticationmethods':'publickey'}
-    for k,v in expected.items():
-        if k=='kbdinteractiveauthentication' and k not in d: k='challengeresponseauthentication'
-        if d.get(k)!=[v]: raise Error(f'认证配置未生效：{k}={d.get(k)}')
-    if d.get('permitrootlogin') not in (['prohibit-password'],['without-password']): raise Error('root 公钥登录配置未生效')
-
-def auth_plan(content,sshd):
-    # Put global directives before all Include/Match. Older OpenSSH understands ChallengeResponseAuthentication.
-    begin='# BEGIN SSH MANAGER AUTH'; end='# END SSH MANAGER AUTH'
-    pattern=re.compile(r'^'+re.escape(begin)+r'\n.*?^'+re.escape(end)+r'\n',re.M|re.S)
-    if content.count(begin)!=content.count(end) or content.count(begin)>1: raise Error('认证管理块异常')
-    content=pattern.sub('',content)
-    return begin+'\nPubkeyAuthentication yes\nPermitRootLogin prohibit-password\nPasswordAuthentication no\nChallengeResponseAuthentication no\nAuthenticationMethods publickey\n'+end+'\n'+content
-
-def choose_key(user):
-    if not re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})',user): raise Error('GitHub 用户名无效')
-    raw=run('curl','-fsSL','--connect-timeout','10','--max-time','30',f'https://github.com/{user}.keys')
-    keys=[]
-    for l in raw.splitlines():
-        if not re.match(r'^(ssh-|ecdsa-|sk-)',l): continue
-        p=run('ssh-keygen','-lf','-',data=l+'\n',check=False)
-        if p.returncode==0: keys.append((l,p.stdout.strip()))
-    if not keys: raise Error('未获取到有效公钥')
-    for i,(_,fp) in enumerate(keys,1): print(f'[{i}] {fp}')
-    if len(keys)==1: return keys[0][0]
-    while True:
-        v=ask('请选择公钥序号：')
-        if v.isdigit() and 1<=int(v)<=len(keys): return keys[int(v)-1][0]
-
-def main():
-    if os.geteuid()!=0: raise Error('请以 root 运行')
-    for x in ('sshd','ssh-keygen','curl','ss','systemctl'):
-        if not shutil.which(x): raise Error(f'缺少依赖：{x}')
-    lock=open('/run/lock/ssh-manager.lock','w'); fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    sshd=shutil.which('sshd'); sock=active('ssh.socket'); service='ssh.service'
-    if not sock and not active(service): raise Error('仅支持运行中的标准 ssh.service / ssh.socket')
-    run(sshd,'-t'); d=effective(sshd); old=actual(sock)
-    if not old: raise Error('无法确认实际 SSH 监听端口，停止操作')
-    if sock and sorted(socket_ports())!=old: raise Error('Socket 配置与实际监听不一致，停止操作')
-    print('当前会话端口：'+(os.environ.get('SSH_CONNECTION','').split()[-1] if os.environ.get('SSH_CONNECTION') else '未知'))
-    print(f'配置端口：{fmt(ports_of(d))}；实际监听：{fmt(old)}；模式：'+('ssh.socket' if sock else service))
-    print('直接回车保留全部现有端口；输入单个或多个端口替换全部端口。支持中文逗号（，）和英文逗号（,）。')
-    while True:
-        value=ask('请输入新端口 [默认保持不变]：')
-        try: target=parse_ports(value); break
-        except Error as e: print(e)
-    disable=yes('是否禁用 SSH 密码登录？[Y/n，默认禁用]：')
-    print('已选择：'+('禁用密码及键盘交互认证' if disable else '保持现有密码及认证配置'))
-    if not target: print('已选择：保留全部现有端口，不修改端口配置')
-    # Refuse configuration mutation on complex setups, but allow key-only operations.
-    if target or disable:
-        files,sources,directives=scan()
-        if not sock and ports_of(d)!=old: raise Error('配置与运行端口不一致，拒绝重新加载，以免意外改变监听端口')
-        unit=run('systemctl','show',service,'-p','ExecStart','--value')
-        opts=Path('/etc/default/ssh')
-        if not re.search(r'argv\[\]=/usr/sbin/sshd -D(?: \$SSHD_OPTS)?\s*;',unit) or (opts.exists() and any(re.match(r'^\s*SSHD_OPTS\s*=\s*(?![\s#]*$)(?![\"\']{2}\s*$).+',l) for l in opts.read_text().splitlines())):
-            raise Error('存在非标准 SSH 启动参数，拒绝自动修改配置')
-        if any(k=='match' for _,_,k,_,_ in directives): raise Error('存在 Match 条件，拒绝自动修改认证或端口配置')
-        if sock and target:
-            if d.get('addressfamily',['any'])!=['any']: raise Error('自定义 AddressFamily，拒绝自动修改 socket 端口')
-            if run('systemctl','show','ssh.socket','-p','Accept','--value')!='no': raise Error('不支持 Accept=yes 的 socket 端口变更')
-            if active(service) and run('systemctl','show',service,'-p','KillMode','--value')!='process': raise Error('SSH 服务 KillMode 非 process，拒绝自动切换')
-            if SOCKET.exists() and not SOCKET.read_text().startswith(MARK): raise Error('socket 管理文件存在但非本脚本创建')
-            # Do not flatten address-specific bindings.
-            listen=run('systemctl','show','ssh.socket','-p','Listen','--value')
-            if any(not re.fullmatch(r'(?:\[::\]:|\*:)?[0-9]+',a) for a in re.findall(r'(\S+)\s+\(Stream\)',listen)): raise Error('存在自定义 socket 绑定地址')
-            if run('systemctl','show','ssh.socket','-p','BindIPv6Only','--value') not in ('','default','both'): raise Error('存在自定义 IPv6 socket 绑定策略')
-        if target:
-            parsed=sorted({v for items in sources.values() for _,v in items}) or [22]
-            if parsed!=ports_of(d): raise Error('配置来源解析与 sshd -T 不一致，拒绝修改')
-            print('有效 Port 配置来源：')
-            for p,items in sources.items(): print(f'  {p}: {fmt([v for _,v in items])}')
-            if len(sources)>1 and not yes('将备份并注释分散的 Port 指令，创建/复用统一端口管理文件。继续？[Y/n，默认继续]：'): raise Error('用户取消')
-            _,destination=port_plan(files,sources,directives,target)
-            print('端口配置目标文件：'+str(destination))
-            if len(sources)<=1: print('将直接维护原配置文件，不创建综合端口配置文件。')
-            _,occupied=listeners()
-            if set(target)&(occupied-set(old)): raise Error('目标端口已被其他服务占用')
-            if not sock and ports_of(d)!=old: raise Error('配置与运行端口不一致，拒绝自动切换')
-    if not any(x in d.get('authorizedkeysfile',[''])[0].split() for x in ('.ssh/authorized_keys','/root/.ssh/authorized_keys','%h/.ssh/authorized_keys')) and not any(x in d.get('authorizedkeysfile',['']) for x in ('.ssh/authorized_keys','/root/.ssh/authorized_keys','%h/.ssh/authorized_keys')): raise Error('非标准 AuthorizedKeysFile，停止操作')
-    user=sys.argv[1] if len(sys.argv)>1 else ask('请输入 GitHub 用户名：')
-    key=choose_key(user); print('选定公钥：'+run('ssh-keygen','-lf','-',data=key+'\n'))
-    if AUTH.is_symlink() or AUTH.parent.is_symlink(): raise Error('授权密钥路径为符号链接')
-    AUTH.parent.mkdir(mode=0o700,exist_ok=True); os.chmod(AUTH.parent,0o700)
-    prior=AUTH.read_text() if AUTH.exists() else ''
-    tx=Transaction(); print(f'备份目录：{tx.dir}')
-    changed=False; port_touched=False
-    try:
-        body=key.split()[1]
-        if not any(body in l.split() for l in prior.splitlines() if not l.lstrip().startswith('#')):
-            tx.write(AUTH,prior.rstrip('\n')+'\n'+key+'\n' if prior else key+'\n')
-        os.chmod(AUTH,0o600)
-        # Keep old keys by default. Test new key before disabling password or removing any old key.
-        if target or disable:
-            print('请保留当前窗口，另开窗口用选定的新公钥登录现有端口；如无法登录，不要确认。')
-            if not yes('已用新公钥成功登录？[y/N，默认取消]：',False,300): raise Error('未确认新公钥登录')
-        if target:
-            union=sorted(set(old)|set(target))
-            for stage in [union,target] if union!=target else [target]:
-                f,s,dr=scan(); changes,dest=port_plan(f,s,dr,stage)
-                for p,v in changes.items(): tx.write(p,v); changed=True
-                if sock:
-                    # Explicit reset prevents older migrated addresses.conf / generator entries accumulating.
-                    v=MARK+'[Socket]\nListenStream=\n'+''.join(f'ListenStream={p}\n' for p in stage)
-                    if not SOCKET.exists() or SOCKET.read_text()!=v: tx.write(SOCKET,v); changed=True
-                run(sshd,'-t')
-                if ports_of(effective(sshd))!=stage: raise Error('解析端口与目标不一致')
-                if changed: port_touched=True; apply(sshd,sock,service,True)
-                wait_ports(sock,stage)
-                if stage==union and union!=target:
-                    print('新旧端口已同时监听。请确认云防火墙放行，并从外部逐个测试目标端口：'+fmt(target))
-                    if not yes('所有目标端口均已成功登录？[y/N，默认取消]：',False,300): raise Error('未确认新端口')
-                changed=False
-        if disable:
-            current=MAIN.read_text(); v=auth_plan(current,sshd)
-            # If already effectively secured, avoid unnecessary file edits.
-            try: validate_auth(effective(sshd)); v=current
-            except Error: pass
-            if v!=current:
-                tx.write(MAIN,v); changed=True
-                run(sshd,'-t'); validate_auth(effective(sshd)); apply(sshd,sock,service,False)
-            validate_auth(effective(sshd))
-        wait_ports(sock,target or old)
-        print('请另开窗口再次用新密钥登录，确认最终配置。')
-        if not yes('最终登录已验证？[y/N，默认回滚]：',False,300): raise Error('未确认最终登录')
-        if prior and yes('是否仅保留选定公钥（删除其他原授权密钥）？[y/N，默认保留]：',False):
-            tx.write(AUTH,key+'\n')
-            print('已替换授权密钥；请再次测试新连接。')
-            if not yes('替换后登录成功？[y/N，默认回滚]：',False,300): raise Error('替换后未确认登录')
-        print('配置完成。实际监听端口：'+fmt(actual(sock)))
-        print('密码认证：'+','.join(effective(sshd).get('passwordauthentication',['未知'])))
-        print('备份目录：'+str(tx.dir))
-    except BaseException:
-        print('操作失败或取消，正在恢复原配置...',file=sys.stderr)
-        tx.restore()
-        if changed or port_touched or any(p!=AUTH for p in tx.saved):
-            if not sock and not active(service):
-                run(sshd,'-t'); run('systemctl','start',service)
-            else: apply(sshd,sock,service,port_touched)
-            wait_ports(sock,old)
-        raise
-
-if __name__=='__main__':
-    def interrupted(signum,frame): raise Error(f'收到信号 {signum}')
-    for sig in (signal.SIGTERM,signal.SIGHUP,signal.SIGINT): signal.signal(sig,interrupted)
-    try: main()
-    except Exception as e: print(f'错误：{e}',file=sys.stderr); sys.exit(1)
-PY
+fail() { printf '错误：%s\n' "$*" >&2; exit 1; }
+trim() { REPLY=${1#"${1%%[![:space:]]*}"}; REPLY=${REPLY%"${REPLY##*[![:space:]]}"}; }
+ask() {
+    local prompt=$1 timeout=${2:-0}
+    printf '%s' "$prompt" >&3
+    if (( timeout )); then IFS= read -r -t "$timeout" REPLY <&3 || fail '确认超时或终端关闭';
+    else IFS= read -r REPLY <&3 || fail '终端关闭'; fi
+    trim "$REPLY"
+}
+yes() {
+    local prompt=$1 default=$2 timeout=${3:-0}
+    while :; do
+        ask "$prompt" "$timeout"
+        case ${REPLY,,} in y|yes) return 0;; n|no) return 1;; '') [[ $default == y ]]; return;; *) echo '请输入 y 或 n。';; esac
+    done
+}
+# Canonical newline-separated numeric sets; empty input means KEEP, not port 22.
+parse_ports() {
+    local s=$1 p; local -a a
+    s=${s//，/,}; trim "$s"; s=$REPLY
+    [[ -n $s ]] || return 0
+    [[ $s =~ ^[0-9]{1,5}([[:space:]]*,[[:space:]]*[0-9]{1,5})*$ ]] || return 1
+    IFS=, read -ra a <<< "$s"
+    local -a out=()
+    for p in "${a[@]}"; do trim "$p"; p=$((10#$REPLY)); (( p>=1 && p<=65535 )) || return 1; out+=("$p"); done
+    printf '%s\n' "${out[@]}" | sort -nu
+}
+fmt() { if [[ -n $1 ]]; then printf '%s\n' "$1" | paste -sd, -; else printf '未知'; fi; }
+active() { systemctl is-active --quiet "$1"; }
+prop() { systemctl show "$1" -p "$2" --value; }
+effective() { "$SSHD" -T; }
+ports_of() { awk '$1=="port" {print $2}' | sort -nu; }
+# Parse only simple, globally loaded Include/Port directives. Never edit an unproven source.
+scan() {
+    FILES=(); SOURCES=(); SEEN=(); PORTMAP=(); HAS_MATCH=0; HAS_LISTEN=0; MANAGED_LOADED=0
+    scan_file "$MAIN" 0
+}
+scan_file() {
+    local f=$1 depth=$2 line k args p real pattern x; local -a patterns matches
+    (( depth<=16 )) || fail 'Include 嵌套过深'
+    [[ -f $f && ! -L $f ]] || fail "非普通配置文件：$f"
+    real=$(realpath -e -- "$f")
+    [[ $real == "$f" && $f == "${MAIN%/*}/"* ]] || fail "非标准配置路径：$f"
+    [[ ! ${SEEN[$f]+yes} ]] || fail "重复 Include：$f"
+    SEEN[$f]=1; FILES+=("$f")
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%%#*}; trim "$line"; line=$REPLY
+        [[ -n $line ]] || continue
+        [[ $line =~ ^([[:alnum:]]+)([[:space:]]*=[[:space:]]*|[[:space:]]+)(.*)$ ]] || continue
+        k=${BASH_REMATCH[1],,}; args=${BASH_REMATCH[3]}; trim "$args"; args=$REPLY
+        case $k in
+            match) HAS_MATCH=1;;
+            listenaddress) HAS_LISTEN=1;;
+            port)
+                [[ $args =~ ^[0-9]{1,5}$ ]] || fail "复杂 Port 指令：$f"
+                p=$((10#$args)); (( p>=1 && p<=65535 )) || fail "无效 Port：$f"
+                if [[ ! ${PORTMAP[$f]+yes} ]]; then SOURCES+=("$f"); PORTMAP[$f]=$p; else PORTMAP[$f]+=$'\n'"$p"; fi;;
+            include)
+                (( HAS_MATCH==0 )) || fail 'Match 内的 Include 不支持自动修改'
+                # Only unquoted, simple paths/globs under the SSH directory are supported.
+                [[ $args != *[\"\'\\]* ]] || fail "复杂 Include：$f"
+                read -ra patterns <<< "$args"
+                for pattern in "${patterns[@]}"; do
+                    [[ $pattern == /* ]] || pattern="${MAIN%/*}/$pattern"
+                    [[ $pattern == "${MAIN%/*}/"* && $pattern != */../* && $pattern != */./* ]] || fail "非标准 Include：$pattern"
+                    [[ $MANAGED == $pattern ]] && MANAGED_LOADED=1
+                    mapfile -t matches < <(compgen -G "$pattern" | sort || :)
+                    for x in "${matches[@]}"; do scan_file "$x" "$((depth+1))"; done
+                done;;
+        esac
+    done < "$f"
+}
+# Keep the original file when only one file owns Port. Preserve unrelated directives.
+port_plan() {
+    local target=$1 f dest count=${#SOURCES[@]}
+    PLAN=(); DEST=$MAIN
+    (( HAS_MATCH==0 && HAS_LISTEN==0 )) || fail '存在 Match 或 ListenAddress，拒绝自动修改端口'
+    if (( count==1 )); then DEST=${SOURCES[0]};
+    elif (( count>1 )); then
+        DEST=$MANAGED
+        (( MANAGED_LOADED )) || fail '现有 Include 不会加载统一管理文件'
+        if [[ -e $MANAGED || -L $MANAGED ]]; then
+            [[ -f $MANAGED && ! -L $MANAGED && $(head -n1 "$MANAGED") == "$MARK" ]] || fail '统一管理文件已存在且不属于本工具'
+            awk 'tolower($0) ~ /^[[:space:]]*port([[:space:]]|=)/ || /^[[:space:]]*(#|$)/ {next} {exit 1}' "$MANAGED" || fail '统一管理文件含其他指令'
+        fi
+    fi
+    for f in "${SOURCES[@]}"; do
+        [[ $f == "$DEST" ]] && continue
+        stage_file "$f"
+        awk 'tolower($0) ~ /^[[:space:]]*port([[:space:]]|=)/ {print "# SSH Manager: " $0; next} {print}' "$f" > "$STAGE"
+    done
+    stage_file "$DEST"
+    if (( count>1 )); then
+        { printf '%s\n' "$MARK"; printf '%s\n' "$target" | awk '{print "Port " $0}'; } > "$STAGE"
+    else
+        if (( count==0 )); then { printf '%s\n' "$target" | awk '{print "Port " $0}'; cat "$DEST"; } > "$STAGE"
+        else awk -v ports="$target" 'function block( a,n,i){n=split(ports,a,"\n");for(i=1;i<=n;i++)print "Port " a[i]} tolower($0) ~ /^[[:space:]]*port([[:space:]]|=)/ {if(!done){block();done=1}next} {print}' "$DEST" > "$STAGE"; fi
+    fi
+}
+stage_file() { STAGE=$(mktemp "$WORK/stage.XXXXXX"); PLAN[$1]=$STAGE; }
+# Actual TCP listeners, including socket activation managed by systemd.
+socket_ports() {
+    local v a p; v=$(prop ssh.socket Listen)
+    [[ -n $v ]] || return 1
+    while [[ -n $v ]]; do
+        [[ $v =~ ^([^[:space:]]+)[[:space:]]+\(Stream\)([[:space:]]+|$) ]] || return 1
+        a=${BASH_REMATCH[1]}; v=${v#"${BASH_REMATCH[0]}"}; p=${a##*:}
+        [[ $p =~ ^[0-9]+$ ]] || return 1
+        printf '%s\n' "$p"
+    done | sort -nu
+}
+actual() {
+    local sp='' rows
+    if (( SOCK )); then sp=$(socket_ports) || return 1; fi
+    rows=$(ss -H -lntp) || return 1
+    awk -v sp="$sp" 'BEGIN{n=split(sp,a,"\n");for(i=1;i<=n;i++)s[a[i]]=1} {p=$4;sub(/^.*:/,"",p);if(p~/^[0-9]+$/ && ($0~/"sshd(-session|-listener)?"/ || (p in s && $0~/"systemd",pid=1,/)))print p}' <<< "$rows" | sort -nu
+}
+occupied() { ss -H -lntp | awk '{p=$4;sub(/^.*:/,"",p);if(p~/^[0-9]+$/)print p}' | sort -nu; }
+wait_ports() { local i a; for ((i=0;i<15;i++)); do a=$(actual) || return 1; [[ $a == "$1" ]] && return 0; sleep .3; done; echo "监听不一致：实际 $(fmt "$a")；目标 $(fmt "$1")" >&2; return 1; }
+validate_auth() {
+    local d=$1 k
+    for k in 'pubkeyauthentication yes' 'passwordauthentication no' 'authenticationmethods publickey'; do grep -Fxq "$k" <<< "$d" || return 1; done
+    grep -Eq '^permitrootlogin (without-password|prohibit-password)$' <<< "$d" || return 1
+    grep -Eq '^(kbdinteractiveauthentication|challengeresponseauthentication) no$' <<< "$d"
+}
+auth_plan() {
+    local begin='# BEGIN SSH MANAGER AUTH' end='# END SSH MANAGER AUTH'
+    awk -v b="$begin" -v e="$end" '$0==b{if(inside||seen++)exit 1;inside=1;next}$0==e{if(!inside)exit 1;inside=0;next}!inside{print}END{if(inside)exit 1}' "$MAIN" > "$WORK/auth.rest" || fail '认证管理块异常'
+    PLAN=(); stage_file "$MAIN"
+    { printf '%s\n' "$begin" 'PubkeyAuthentication yes' 'PermitRootLogin prohibit-password' 'PasswordAuthentication no' 'ChallengeResponseAuthentication no' 'AuthenticationMethods publickey' "$end"; cat "$WORK/auth.rest"; } > "$STAGE"
+}
+# Transaction: save original metadata once, write atomically, restore in reverse order.
+tx_write() {
+    local p=$1 src=$2 tmp b
+    [[ ! -L $p && ( ! -e $p || -f $p ) ]] || fail "拒绝写入非普通文件：$p"
+    if [[ -f $p ]] && cmp -s "$p" "$src"; then return 0; fi
+    if [[ ! ${SAVED[$p]+yes} ]]; then
+        b=NEW; if [[ -e $p ]]; then b="$BACKUP/${#ORDER[@]}"; cp -a -- "$p" "$b"; fi
+        printf '%s\t%s\n' "$p" "$b" >> "$BACKUP/manifest.tsv"
+        SAVED[$p]=$b; ORDER+=("$p")
+    fi
+    mkdir -p -- "${p%/*}"
+    tmp=$(mktemp "${p%/*}/.ssh-manager.XXXXXX")
+    if ! cat "$src" > "$tmp"; then rm -f -- "$tmp"; fail "写入失败：$p"; fi
+    if [[ $p == "$AUTH" ]]; then chmod 600 "$tmp"; chown root:root "$tmp"
+    elif [[ -e $p ]]; then chmod --reference="$p" "$tmp"; chown --reference="$p" "$tmp"
+    else chmod 644 "$tmp"; fi
+    if ! mv -fT -- "$tmp" "$p"; then rm -f -- "$tmp"; fail "替换失败：$p"; fi
+    [[ $p == "$AUTH" ]] || CONFIG_CHANGED=1
+}
+write_plan() { local f; CONFIG_CHANGED=0; for f in "${!PLAN[@]}"; do tx_write "$f" "${PLAN[$f]}"; done; }
+restore() {
+    local i p b bad=0
+    for ((i=${#ORDER[@]}-1;i>=0;i--)); do p=${ORDER[i]}; b=${SAVED[$p]}; if [[ $b == NEW ]]; then rm -f -- "$p" || bad=1; else cp -a -- "$b" "$p" || bad=1; fi; done
+    return "$bad"
+}
+apply() {
+    local port_change=$1 expected=${2:-}
+    "$SSHD" -t || return 1
+    if (( SOCK && port_change )); then
+        systemctl daemon-reload || return 1
+        [[ $(socket_ports) == "$expected" ]] || return 1
+        if active "$SERVICE"; then systemctl stop "$SERVICE" ssh.socket || return 1; else systemctl stop ssh.socket || return 1; fi
+        systemctl start ssh.socket || return 1
+    elif active "$SERVICE"; then systemctl reload "$SERVICE" || return 1
+    elif (( ! SOCK )); then systemctl start "$SERVICE" || return 1; fi
+}
+cleanup() {
+    local rc=$1 bad=0; trap - EXIT INT TERM HUP; set +e
+    if (( rc!=0 && ${#ORDER[@]}>0 )); then
+        echo '操作失败或取消，正在恢复原配置…' >&2
+        restore || bad=1
+        if (( TOUCHED )); then apply "$PORT_TOUCHED" "$OLD_SOCKET" || bad=1; wait_ports "$OLD" || bad=1; fi
+        if (( bad )); then echo "回滚未完全成功，请通过控制台恢复：$BACKUP" >&2; else echo "已恢复原配置，备份：$BACKUP" >&2; fi
+    fi
+    [[ -z ${WORK:-} ]] || rm -rf -- "$WORK"
+    exit "$rc"
+}
+choose_key() {
+    local user=$1 raw line fp n; local -a keys=()
+    [[ $user =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] || fail 'GitHub 用户名无效'
+    raw=$(curl -fsSL --connect-timeout 10 --max-time 30 "https://github.com/$user.keys") || fail '获取公钥失败'
+    while IFS= read -r line; do
+        [[ $line =~ ^(ssh-|ecdsa-|sk-) ]] || continue
+        if fp=$(ssh-keygen -lf - <<< "$line" 2>/dev/null); then keys+=("$line"); printf '[%s] %s\n' "${#keys[@]}" "$fp"; fi
+    done <<< "$raw"
+    (( ${#keys[@]} )) || fail '未获取到有效公钥'
+    if (( ${#keys[@]}==1 )); then KEY=${keys[0]}; return; fi
+    while :; do ask '请选择公钥序号：'; if [[ $REPLY =~ ^[0-9]{1,6}$ ]]; then n=$((10#$REPLY)); if (( n>=1 && n<=${#keys[@]} )); then KEY=${keys[n-1]}; return; fi; fi; echo '序号无效。'; done
+}
+standard_service() {
+    local unit opts
+    unit=$(prop "$SERVICE" ExecStart)
+    [[ $unit =~ argv\[\]=/usr/sbin/sshd[[:space:]]-D([[:space:]]\$SSHD_OPTS)?[[:space:]]*\; ]] || fail '非标准 SSH 启动参数'
+    if [[ -f $SSH_DEFAULT ]]; then
+        opts=$(awk '/^[[:space:]]*SSHD_OPTS[[:space:]]*=/ {sub(/^[^=]*=/, "");sub(/#.*/, "");gsub(/^[[:space:]]+|[[:space:]]+$/, "");if($0!="" && $0!="\"\"" && $0!="\047\047")print}' "$SSH_DEFAULT")
+        [[ -z $opts ]] || fail '自定义 SSHD_OPTS，拒绝自动修改'
+    fi
+    [[ $(prop "$SERVICE" Environment) != *SSHD_OPTS=* ]] || fail '服务环境含自定义 SSHD_OPTS'
+    local envfiles
+    envfiles=$(prop "$SERVICE" EnvironmentFiles)
+    [[ -z $envfiles || $envfiles =~ ^[[:space:]]*/etc/default/ssh[[:space:]]+\(ignore_errors=(yes|no)\)[[:space:]]*$ ]] || fail '存在自定义 SSH EnvironmentFile，拒绝自动修改'
+}
+main() {
+    require_root
+    local dep d configured target disable=0 user union stage p all parsed body oldkey keydir changed=0 listen
+    for dep in curl ssh-keygen ss systemctl flock awk sort realpath mktemp cmp grep paste cp mv chmod chown mkdir rm head cat sleep; do command -v "$dep" >/dev/null || fail "缺少系统命令：$dep"; done
+    [[ -x $SSHD ]] || fail '缺少 OpenSSH 服务端'
+    open_terminal
+    mkdir -p "${LOCK%/*}" "$RUNDIR"; exec 9>"$LOCK"; flock -n 9 || fail '已有 SSH Manager 正在运行'
+    declare -gA SEEN=() PORTMAP=() PLAN=() SAVED=(); declare -ga FILES=() SOURCES=() ORDER=()
+    SOCK=0; TOUCHED=0; PORT_TOUCHED=0; CONFIG_CHANGED=0; OLD_SOCKET=''; WORK=''; BACKUP=''
+    active ssh.socket && SOCK=1
+    if (( ! SOCK )); then active "$SERVICE" || fail '未运行标准 SSH 服务'; fi
+    "$SSHD" -t; d=$(effective); configured=$(ports_of <<< "$d"); OLD=$(actual); [[ -n $OLD ]] || fail '无法确认实际监听端口'
+    if (( SOCK )); then OLD_SOCKET=$(socket_ports); [[ $OLD_SOCKET == "$OLD" ]] || fail 'Socket 与实际监听不一致'; fi
+    echo 'SSH Manager v2.1（纯 Bash）'; local session=${SSH_CONNECTION:-}; session=${session##* }; echo "当前会话端口：${session:-未知}"
+    echo "配置端口：$(fmt "$configured")；实际监听：$(fmt "$OLD")；模式：$([[ $SOCK == 1 ]] && echo ssh.socket || echo "$SERVICE")"
+    echo '直接回车保留全部现有端口；输入单个或多个端口替换全部端口。支持中文逗号（，）和英文逗号（,）。'
+    while :; do ask '请输入新端口 [默认保持不变]：'; if target=$(parse_ports "$REPLY"); then break; fi; echo '端口格式错误，范围 1–65535。'; done
+    if yes '是否禁用 SSH 密码登录？[Y/n，默认禁用]：' y; then disable=1; echo '已选择：禁用密码及键盘交互认证'; else echo '已选择：保持现有认证配置'; fi
+    [[ -n $target ]] || echo '保留全部现有端口，不修改端口配置'
+    # Only parse/mutate config when necessary; reject complex or ambiguous setups.
+    if [[ -n $target ]] || (( disable )); then
+        scan; (( HAS_MATCH==0 )) || fail '存在 Match 条件，拒绝自动修改配置'; standard_service
+        if (( ! SOCK )); then [[ $configured == "$OLD" ]] || fail '配置与实际监听不一致，拒绝重新加载'; fi
+        if (( HAS_LISTEN && disable )) && ! validate_auth "$d"; then fail '存在自定义 ListenAddress，拒绝自动重新加载认证配置'; fi
+    fi
+    if [[ -n $target ]]; then
+        (( HAS_MATCH==0 && HAS_LISTEN==0 )) || fail '存在 Match 或 ListenAddress，拒绝自动修改端口'
+        parsed=$(for p in "${PORTMAP[@]}"; do printf '%s\n' "$p"; done | sort -nu); parsed=${parsed:-22}; [[ $parsed == "$configured" ]] || fail '配置来源与 sshd -T 不一致'
+        echo '有效 Port 配置来源：'; for p in "${SOURCES[@]}"; do echo "  $p: $(fmt "${PORTMAP[$p]}")"; done
+        if (( ${#SOURCES[@]}>1 )); then yes '将备份并注释分散的 Port 指令，创建/复用统一端口管理文件。继续？[Y/n，默认继续]：' y || fail '用户取消'; else echo '直接修改原端口配置文件（无显式 Port 时修改主文件）'; fi
+        all=$(occupied); while IFS= read -r p; do if grep -Fxq "$p" <<< "$all" && ! grep -Fxq "$p" <<< "$OLD"; then fail "端口 $p 已被其他服务占用"; fi; done <<< "$target"
+        if (( SOCK )); then
+            [[ $(prop ssh.socket Accept) == no ]] || fail '不支持 Accept=yes 的 socket 端口变更'
+            [[ $(prop "$SERVICE" KillMode) == process ]] || fail '非标准 KillMode，拒绝切换'
+            grep -Fxq 'addressfamily any' <<< "$d" || fail '自定义 AddressFamily'
+            listen=$(prop ssh.socket Listen); [[ $listen =~ ^((\[::\]:|\*:)?[0-9]+[[:space:]]+\(Stream\)([[:space:]]+|$))+$ ]] || fail '自定义 socket 绑定地址'
+            case $(prop ssh.socket BindIPv6Only) in ''|default|both) :;; *) fail '自定义 IPv6 socket 绑定';; esac
+            if [[ -e $SOCKET || -L $SOCKET ]]; then [[ -f $SOCKET && ! -L $SOCKET && $(head -n1 "$SOCKET") == "$MARK" ]] || fail 'Socket 管理文件非本工具创建'; fi
+        fi
+    fi
+    awk '$1=="authorizedkeysfile" {for(i=2;i<=NF;i++)if($i==".ssh/authorized_keys"||$i=="/root/.ssh/authorized_keys"||$i=="%h/.ssh/authorized_keys")ok=1} END{exit !ok}' <<< "$d" || fail '非标准 AuthorizedKeysFile'
+    user=${1:-}; if [[ -z $user ]]; then ask '请输入 GitHub 用户名：'; user=$REPLY; fi; choose_key "$user"
+    keydir=${AUTH%/*}; [[ ! -L $keydir && ! -L $AUTH ]] || fail '授权密钥路径为符号链接'
+    if [[ ! -d $keydir ]]; then mkdir -m 700 -p "$keydir"; fi
+    WORK=$(mktemp -d "$BACKUP_BASE/ssh-manager-work.XXXXXX"); BACKUP=$(mktemp -d "$BACKUP_BASE/ssh-manager-backup.XXXXXX")
+    trap 'cleanup $?' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+    echo "备份目录：$BACKUP"
+    if [[ -n $target ]]; then port_plan "$target"; fi # preflight before touching authorized_keys
+    oldkey=0; if [[ -s $AUTH ]]; then oldkey=1; fi
+    body=$(awk '{print $2}' <<< "$KEY")
+    if [[ ! -f $AUTH ]] || ! awk -v b="$body" '!/^[[:space:]]*#/ {for(i=1;i<=NF;i++)if($i==b)ok=1} END{exit !ok}' "$AUTH"; then
+        { if [[ -f $AUTH ]]; then cat "$AUTH"; printf '\n'; fi; printf '%s\n' "$KEY"; } > "$WORK/key"
+        tx_write "$AUTH" "$WORK/key"
+    fi
+    echo '请保留当前窗口，另开窗口使用选定的新私钥登录现有端口，不要回退到旧密钥。'
+    yes '已用新公钥成功登录？[y/N，默认取消]：' n 300 || fail '未确认新公钥登录'
+    if [[ -n $target ]]; then
+        union=$(printf '%s\n%s\n' "$OLD" "$target" | sort -nu)
+        local -a stages=("$target"); [[ $union == "$target" ]] || stages=("$union" "$target")
+        for stage in "${stages[@]}"; do
+            scan; port_plan "$stage"; echo "端口配置目标文件：$DEST"
+            if (( SOCK )); then stage_file "$SOCKET"; { printf '%s\n' "$MARK" '[Socket]' 'ListenStream='; printf '%s\n' "$stage" | awk '{print "ListenStream=" $0}'; } > "$STAGE"; fi
+            write_plan; "$SSHD" -t; d=$(effective); [[ $(ports_of <<< "$d") == "$stage" ]] || fail '解析端口与目标不一致'
+            if (( CONFIG_CHANGED )) || [[ $(actual) != "$stage" ]]; then TOUCHED=1; PORT_TOUCHED=1; apply 1 "$stage" || fail '应用端口配置失败'; fi
+            wait_ports "$stage" || fail '监听验证失败'
+            if [[ $stage == "$union" && $union != "$target" ]]; then echo "新旧端口已同时监听，请逐个测试目标端口：$(fmt "$target")（云防火墙需放行）"; yes '所有目标端口均已用新密钥成功登录？[y/N，默认取消]：' n 300 || fail '未确认新端口'; fi
+        done
+    fi
+    if (( disable )); then
+        d=$(effective)
+        if ! validate_auth "$d"; then auth_plan; write_plan; "$SSHD" -t; d=$(effective); validate_auth "$d" || fail '认证配置未生效'; if (( CONFIG_CHANGED )); then TOUCHED=1; apply 0 || fail '认证配置应用失败'; fi; fi
+    fi
+    wait_ports "${target:-$OLD}" || fail '最终监听验证失败'
+    if (( disable )); then d=$(effective); validate_auth "$d" || fail '最终认证配置验证失败'; fi
+    echo '请另开窗口再次使用新密钥测试最终配置。'; yes '最终登录已验证？[y/N，默认回滚]：' n 300 || fail '未确认最终登录'
+    if (( oldkey )) && yes '是否仅保留选定公钥（删除其他原授权密钥）？[y/N，默认保留]：' n; then
+        printf '%s\n' "$KEY" > "$WORK/key"; tx_write "$AUTH" "$WORK/key"
+        yes '替换后登录成功？[y/N，默认回滚]：' n 300 || fail '替换后未确认登录'
+    fi
+    d=$(effective); echo "配置完成。实际监听端口：$(fmt "$(actual)")"; echo "密码认证：$(awk '$1=="passwordauthentication"{print $2}' <<< "$d")"; echo "备份目录：$BACKUP"
+}
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi
