@@ -1,5 +1,13 @@
 # Changelog
 
+## SSH Manager v2.3 — testing
+
+- Show complete public keys and choose append or replace immediately after key selection.
+- Combine fallback trust confirmation with explicit key-management choice; blank cancels fallback/manual imports.
+- Require one final login confirmation in normal workflows; retain an intermediate check before removing old listeners.
+- Use terminal-aware ANSI colors, respect NO_COLOR, suppress raw curl errors and shorten connect timeout to 5 seconds.
+- Skip unchanged ports, retain backup and rollback, and expand automated workflow coverage.
+
 ## SSH Manager v2.2 — testing
 
 - Add GitHub-first public key retrieval, Cloudflare Pages Functions fallback, and manual public-key input with explicit fingerprint confirmation for fallback sources.

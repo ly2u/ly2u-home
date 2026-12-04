@@ -43,4 +43,7 @@ prop(){ echo '/run/custom.sock (Stream)'; }; reject socket_ports; ok 'non-TCP so
 prop(){ echo '[::]:21445 (Stream)'; }; ss(){ printf '%s\n' 'LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=10,fd=3))' 'LISTEN 0 128 [::]:21445 [::]:* users:(("systemd",pid=1,fd=4))' 'LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:(("nginx",pid=5,fd=6))'; }; SOCK=1; eq "$(actual)" $'22\n21445'; SOCK=0; eq "$(actual)" 22; ok 'actual listeners: sshd/socket only'
 # Verify no-op logic: no plan/write/reload for blank ports with already-correct auth.
 fixture; before=$(cat "$MAIN"); target=$(parse_ports ''); [[ -z $target ]]; eq "$(cat "$MAIN")" "$before"; eq "${#ORDER[@]}" 0; ok 'empty port input is no mutation in parser'
+# ANSI only for a terminal; formatting is fixed and reset after each message.
+[[ $(TERM=xterm paint 1 32 'plain') == plain ]]; ok 'redirected output has no ANSI'
+( color_enabled(){ return 0; }; eq "$(paint 1 '1;36' 'prompt')" $'\033[1;36mprompt\033[0m'; eq "$(paint 2 31 'error' 2>&1)" $'\033[31merror\033[0m' ); ok 'ANSI colors and reset sequences'
 printf 'All %s tests passed.\n' "$n"
