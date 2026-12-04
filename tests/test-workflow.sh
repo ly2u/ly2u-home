@@ -27,8 +27,9 @@ MAIN=$FIXTURE/sshd_config; MANAGED=$FIXTURE/sshd_config.d/00-ssh-manager-ports.c
 SSHD=$FIXTURE/mock-sshd; SSH_DEFAULT=$FIXTURE/default; LOCK=$FIXTURE/lock; RUNDIR=$FIXTURE/run; BACKUP_BASE=$FIXTURE
 export FIXTURE MOCK_CASE
 require_root(){ :; }; open_terminal(){ exec 8<"$FIXTURE/answers"; }; chown(){ :; }
-ask(){ IFS= read -r REPLY <&8 || fail 'mock input exhausted'; trim "$REPLY"; }
-ssh-keygen(){ cat >/dev/null; echo '256 SHA256:mock NEW (ED25519)'; }; curl(){ echo 'ssh-ed25519 NEW ly2u'; }
+ask(){ printf 'PROMPT: %s\n' "$1"; IFS= read -r REPLY <&8 || fail 'mock input exhausted'; trim "$REPLY"; }
+ssh-keygen(){ local line; IFS= read -r line; [[ $line != *INVALID* ]] || return 1; printf '256 SHA256:mock %s (ED25519)\n' "$line"; }
+curl(){ case $MOCK_CASE in multikey|badchoice) printf '%s\n' 'ssh-ed25519 OTHER other' 'ssh-ed25519 INVALID invalid' 'ssh-ed25519 NEW ly2u';; fetchfail) return 1;; nokeys) echo 'not a key';; *) echo 'ssh-ed25519 NEW ly2u';; esac; }
 prop(){ case $2 in ExecStart) echo 'argv[]=/usr/sbin/sshd -D $SSHD_OPTS ;';; Environment|EnvironmentFiles) :;; *) return 1;; esac; }
 active(){ [[ $1 == ssh.service ]]; }
 effective(){
@@ -43,11 +44,21 @@ main ly2u
 MOCK
     if [[ $expected == pass && $rc != 0 || $expected == fail && $rc == 0 ]]; then cat "$f/output" >&2; echo "unexpected exit for $name: $rc" >&2; exit 1; fi
     case $name in
-        keyonly) cmp "$f/original" "$f/sshd_config"; [[ ! -s $f/calls ]]; grep -Fxq 'ssh-ed25519 NEW ly2u' "$f/keys/authorized_keys"; grep -Fxq 'ssh-ed25519 OLD old' "$f/keys/authorized_keys";;
+        keyonly|multikey|badchoice) cmp "$f/original" "$f/sshd_config"; [[ ! -s $f/calls ]]; grep -Fxq 'ssh-ed25519 NEW ly2u' "$f/keys/authorized_keys"; grep -Fxq 'ssh-ed25519 OLD old' "$f/keys/authorized_keys";;
         defaultauth) grep -Fxq 'PasswordAuthentication no' "$f/sshd_config"; [[ $(cat "$f/live") == 22 && $(cat "$f/calls") == 'reload ssh.service' ]];;
         multi) [[ $(cat "$f/live") == $'21444\n21445' ]]; grep -Fxq '# SSH Manager: Port 22' "$f/sshd_config"; grep -Fxq '# SSH Manager: Port 21445' "$f/sshd_config.d/original.conf"; grep -Fxq 'X11Forwarding no' "$f/sshd_config.d/original.conf"; [[ $(cat "$f/sshd_config.d/00-ssh-manager-ports.conf") == $'# Managed by SSH Manager v2\nPort 21444\nPort 21445' ]]; [[ $(cat "$f/calls") == $'reload ssh.service\nreload ssh.service' ]];;
+        fetchfail|nokeys) cmp "$f/original" "$f/sshd_config"; cmp "$f/original.key" "$f/keys/authorized_keys"; [[ ! -s $f/calls ]]; ! grep -q '请输入新端口' "$f/output";;
         cancel|syntax|reloadfail) cmp "$f/original" "$f/sshd_config"; cmp "$f/original.key" "$f/keys/authorized_keys"; [[ ! -e $f/sshd_config.d/00-ssh-manager-ports.conf ]]; if [[ $name == cancel ]]; then [[ $(cat "$f/live") == $'22\n21445' ]]; grep -Fxq 'Port 21445' "$f/sshd_config.d/original.conf"; else [[ $(cat "$f/live") == 22 ]]; fi; grep -q '已恢复原配置' "$f/output";;
     esac
+    if [[ $name == multikey || $name == badchoice ]]; then
+        awk '/PROMPT: 请选择公钥序号/{if(!key)key=NR} /PROMPT: 请输入新端口/{port=NR} /PROMPT: 是否禁用 SSH 密码登录/{auth=NR} END{exit !(key && key<port && port<auth)}' "$f/output"
+        grep -Fq '发现 2 个有效公钥' "$f/output"
+        grep -Fq '已选择公钥 [2]' "$f/output"
+        ! grep -q 'ssh-ed25519 OTHER' "$f/keys/authorized_keys"
+        if [[ $name == badchoice ]]; then grep -q '序号无效' "$f/output"; fi
+    elif [[ $name == keyonly ]]; then
+        awk '/仅有一个有效公钥，自动选择/{key=NR} /PROMPT: 请输入新端口/{port=NR} END{exit !(key && key<port)}' "$f/output"
+    fi
     printf 'PASS workflow %s\n' "$name"
 }
 case_run keyonly pass '' n y y n
@@ -56,4 +67,8 @@ case_run multi pass '21444，21445' n '' y y y n
 case_run cancel fail '21444，21445' n '' y n
 case_run syntax fail '21444' n y
 case_run reloadfail fail '21444' n y
-printf 'All 6 workflow tests passed (mocked SSH/systemd).\n'
+case_run multikey pass 2 '' n y y n
+case_run badchoice pass 3 0 abc 2 '' n y y n
+case_run fetchfail fail ''
+case_run nokeys fail ''
+printf 'All 10 workflow tests passed (mocked SSH/systemd).\n'

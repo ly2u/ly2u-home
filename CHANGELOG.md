@@ -1,5 +1,10 @@
 # Changelog
 
+## SSH Manager v2.1.1 — testing
+
+- Restore GitHub key selection before port and password prompts; explicitly report automatic single-key selection.
+- Add workflow regressions for multiple keys, invalid selection, fetch failure, empty valid-key list and prompt order.
+
 ## SSH Manager v2.1 — testing
 
 - Replace the Python runtime implementation with Bash and standard system utilities; no automatic package installation.

@@ -1,5 +1,5 @@
 #!/bin/bash
-# SSH Manager v2.1 — Bash + standard Debian/Ubuntu system utilities
+# SSH Manager v2.1.1 — Bash + standard Debian/Ubuntu system utilities
 set -Eeuo pipefail
 export LC_ALL=C
 MAIN=/etc/ssh/sshd_config
@@ -198,14 +198,16 @@ cleanup() {
 choose_key() {
     local user=$1 raw line fp n; local -a keys=()
     [[ $user =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] || fail 'GitHub 用户名无效'
+    echo "正在获取 GitHub 用户 $user 的公钥…"
     raw=$(curl -fsSL --connect-timeout 10 --max-time 30 "https://github.com/$user.keys") || fail '获取公钥失败'
     while IFS= read -r line; do
         [[ $line =~ ^(ssh-|ecdsa-|sk-) ]] || continue
         if fp=$(ssh-keygen -lf - <<< "$line" 2>/dev/null); then keys+=("$line"); printf '[%s] %s\n' "${#keys[@]}" "$fp"; fi
     done <<< "$raw"
     (( ${#keys[@]} )) || fail '未获取到有效公钥'
-    if (( ${#keys[@]}==1 )); then KEY=${keys[0]}; return; fi
-    while :; do ask '请选择公钥序号：'; if [[ $REPLY =~ ^[0-9]{1,6}$ ]]; then n=$((10#$REPLY)); if (( n>=1 && n<=${#keys[@]} )); then KEY=${keys[n-1]}; return; fi; fi; echo '序号无效。'; done
+    echo "发现 ${#keys[@]} 个有效公钥"
+    if (( ${#keys[@]}==1 )); then KEY=${keys[0]}; echo '仅有一个有效公钥，自动选择。'; return; fi
+    while :; do ask '请选择公钥序号：'; if [[ $REPLY =~ ^[0-9]{1,6}$ ]]; then n=$((10#$REPLY)); if (( n>=1 && n<=${#keys[@]} )); then KEY=${keys[n-1]}; echo "已选择公钥 [$n]"; return; fi; fi; echo '序号无效。'; done
 }
 standard_service() {
     local unit opts
@@ -233,7 +235,9 @@ main() {
     if (( ! SOCK )); then active "$SERVICE" || fail '未运行标准 SSH 服务'; fi
     "$SSHD" -t; d=$(effective); configured=$(ports_of <<< "$d"); OLD=$(actual); [[ -n $OLD ]] || fail '无法确认实际监听端口'
     if (( SOCK )); then OLD_SOCKET=$(socket_ports); [[ $OLD_SOCKET == "$OLD" ]] || fail 'Socket 与实际监听不一致'; fi
-    echo 'SSH Manager v2.1（纯 Bash）'; local session=${SSH_CONNECTION:-}; session=${session##* }; echo "当前会话端口：${session:-未知}"
+    echo 'SSH Manager v2.1.1（纯 Bash）'
+    user=${1:-}; if [[ -z $user ]]; then ask '请输入 GitHub 用户名：'; user=$REPLY; fi; choose_key "$user"
+    local session=${SSH_CONNECTION:-}; session=${session##* }; echo "当前会话端口：${session:-未知}"
     echo "配置端口：$(fmt "$configured")；实际监听：$(fmt "$OLD")；模式：$([[ $SOCK == 1 ]] && echo ssh.socket || echo "$SERVICE")"
     echo '直接回车保留全部现有端口；输入单个或多个端口替换全部端口。支持中文逗号（，）和英文逗号（,）。'
     while :; do ask '请输入新端口 [默认保持不变]：'; if target=$(parse_ports "$REPLY"); then break; fi; echo '端口格式错误，范围 1–65535。'; done
@@ -261,7 +265,6 @@ main() {
         fi
     fi
     awk '$1=="authorizedkeysfile" {for(i=2;i<=NF;i++)if($i==".ssh/authorized_keys"||$i=="/root/.ssh/authorized_keys"||$i=="%h/.ssh/authorized_keys")ok=1} END{exit !ok}' <<< "$d" || fail '非标准 AuthorizedKeysFile'
-    user=${1:-}; if [[ -z $user ]]; then ask '请输入 GitHub 用户名：'; user=$REPLY; fi; choose_key "$user"
     keydir=${AUTH%/*}; [[ ! -L $keydir && ! -L $AUTH ]] || fail '授权密钥路径为符号链接'
     if [[ ! -d $keydir ]]; then mkdir -m 700 -p "$keydir"; fi
     WORK=$(mktemp -d "$BACKUP_BASE/ssh-manager-work.XXXXXX"); BACKUP=$(mktemp -d "$BACKUP_BASE/ssh-manager-backup.XXXXXX")
