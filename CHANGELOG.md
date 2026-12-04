@@ -1,5 +1,12 @@
 # Changelog
 
+## SSH Manager v2.2 — testing
+
+- Add GitHub-first public key retrieval, Cloudflare Pages Functions fallback, and manual public-key input with explicit fingerprint confirmation for fallback sources.
+- Restrict relay to GET and validated usernames, fixed HTTPS GitHub upstream, no redirects, no caching, bounded response and no forwarded credentials.
+- Add prominent compatibility and keep-current-SSH-window warnings to startup and README.
+- Keep Bash-only VPS runtime and existing SSH configuration/rollback logic; add mocked fallback and relay regression tests.
+
 ## SSH Manager v2.1.1 — testing
 
 - Restore GitHub key selection before port and password prompts; explicitly report automatic single-key selection.

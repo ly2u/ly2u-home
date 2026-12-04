@@ -29,7 +29,30 @@ export FIXTURE MOCK_CASE
 require_root(){ :; }; open_terminal(){ exec 8<"$FIXTURE/answers"; }; chown(){ :; }
 ask(){ printf 'PROMPT: %s\n' "$1"; IFS= read -r REPLY <&8 || fail 'mock input exhausted'; trim "$REPLY"; }
 ssh-keygen(){ local line; IFS= read -r line; [[ $line != *INVALID* ]] || return 1; printf '256 SHA256:mock %s (ED25519)\n' "$line"; }
-curl(){ case $MOCK_CASE in multikey|badchoice) printf '%s\n' 'ssh-ed25519 OTHER other' 'ssh-ed25519 INVALID invalid' 'ssh-ed25519 NEW ly2u';; fetchfail) return 1;; nokeys) echo 'not a key';; *) echo 'ssh-ed25519 NEW ly2u';; esac; }
+curl(){
+    local url=${!#}
+    printf '%s\n' "$url" >> "$FIXTURE/fetches"
+    case $url in
+        https://github.com/ly2u.keys)
+            case $MOCK_CASE in
+                multikey|badchoice) printf '%s\n' 'ssh-ed25519 OTHER other' 'ssh-ed25519 INVALID invalid' 'ssh-ed25519 NEW ly2u';;
+                fetchfail|fallback|fallbackmulti|fallbackreject|manual|manualinvalid|manualreject|fallbackredirect|fallbackinvalid) return 28;;
+                nokeys|directinvalid) echo 'not a key';;
+                directredirect) printf 'ssh-ed25519 NEW ly2u\n302'; return 0;;
+                *) echo 'ssh-ed25519 NEW ly2u';;
+            esac;;
+        https://ly2u.com/keys/ly2u)
+            case $MOCK_CASE in
+                fallback|fallbackreject|directinvalid|directredirect) echo 'ssh-ed25519 NEW ly2u';;
+                fallbackmulti) printf '%s\n' 'ssh-ed25519 OTHER other' 'ssh-ed25519 NEW ly2u';;
+                fallbackinvalid|nokeys) echo 'ssh-ed25519 INVALID invalid';;
+                fallbackredirect) printf 'ssh-ed25519 NEW ly2u\n302'; return 0;;
+                *) return 28;;
+            esac;;
+        *) return 99;;
+    esac
+    printf '\n200'
+}
 prop(){ case $2 in ExecStart) echo 'argv[]=/usr/sbin/sshd -D $SSHD_OPTS ;';; Environment|EnvironmentFiles) :;; *) return 1;; esac; }
 active(){ [[ $1 == ssh.service ]]; }
 effective(){
@@ -40,14 +63,14 @@ effective(){
 }
 ss(){ while IFS= read -r p; do echo "LISTEN 0 128 0.0.0.0:$p 0.0.0.0:* users:((\"sshd\",pid=10,fd=3))"; done < "$FIXTURE/live"; }
 systemctl(){ echo "$*" >> "$FIXTURE/calls"; case $1 in reload|start) if [[ $MOCK_CASE == reloadfail && ! -e $FIXTURE/failed ]]; then touch "$FIXTURE/failed"; return 1; fi; effective | ports_of > "$FIXTURE/live";; *) return 1;; esac; }
-main ly2u
+if [[ $MOCK_CASE == baduser ]]; then main "../evil"; else main ly2u; fi
 MOCK
     if [[ $expected == pass && $rc != 0 || $expected == fail && $rc == 0 ]]; then cat "$f/output" >&2; echo "unexpected exit for $name: $rc" >&2; exit 1; fi
     case $name in
-        keyonly|multikey|badchoice) cmp "$f/original" "$f/sshd_config"; [[ ! -s $f/calls ]]; grep -Fxq 'ssh-ed25519 NEW ly2u' "$f/keys/authorized_keys"; grep -Fxq 'ssh-ed25519 OLD old' "$f/keys/authorized_keys";;
+        keyonly|multikey|badchoice|fallback|fallbackmulti|manual|manualinvalid|directinvalid|directredirect) cmp "$f/original" "$f/sshd_config"; [[ ! -s $f/calls ]]; grep -Fxq 'ssh-ed25519 NEW ly2u' "$f/keys/authorized_keys"; grep -Fxq 'ssh-ed25519 OLD old' "$f/keys/authorized_keys";;
         defaultauth) grep -Fxq 'PasswordAuthentication no' "$f/sshd_config"; [[ $(cat "$f/live") == 22 && $(cat "$f/calls") == 'reload ssh.service' ]];;
         multi) [[ $(cat "$f/live") == $'21444\n21445' ]]; grep -Fxq '# SSH Manager: Port 22' "$f/sshd_config"; grep -Fxq '# SSH Manager: Port 21445' "$f/sshd_config.d/original.conf"; grep -Fxq 'X11Forwarding no' "$f/sshd_config.d/original.conf"; [[ $(cat "$f/sshd_config.d/00-ssh-manager-ports.conf") == $'# Managed by SSH Manager v2\nPort 21444\nPort 21445' ]]; [[ $(cat "$f/calls") == $'reload ssh.service\nreload ssh.service' ]];;
-        fetchfail|nokeys) cmp "$f/original" "$f/sshd_config"; cmp "$f/original.key" "$f/keys/authorized_keys"; [[ ! -s $f/calls ]]; ! grep -q '请输入新端口' "$f/output";;
+        fetchfail|nokeys|fallbackreject|manualreject|fallbackredirect|fallbackinvalid|baduser) cmp "$f/original" "$f/sshd_config"; cmp "$f/original.key" "$f/keys/authorized_keys"; [[ ! -s $f/calls ]]; ! grep -q '请输入新端口' "$f/output";;
         cancel|syntax|reloadfail) cmp "$f/original" "$f/sshd_config"; cmp "$f/original.key" "$f/keys/authorized_keys"; [[ ! -e $f/sshd_config.d/00-ssh-manager-ports.conf ]]; if [[ $name == cancel ]]; then [[ $(cat "$f/live") == $'22\n21445' ]]; grep -Fxq 'Port 21445' "$f/sshd_config.d/original.conf"; else [[ $(cat "$f/live") == 22 ]]; fi; grep -q '已恢复原配置' "$f/output";;
     esac
     if [[ $name == multikey || $name == badchoice ]]; then
@@ -59,6 +82,20 @@ MOCK
     elif [[ $name == keyonly ]]; then
         awk '/仅有一个有效公钥，自动选择/{key=NR} /PROMPT: 请输入新端口/{port=NR} END{exit !(key && key<port)}' "$f/output"
     fi
+    grep -Fq '请勿关闭当前 SSH 窗口' "$f/output"
+    case $name in
+        keyonly|multikey|badchoice|defaultauth|multi|cancel|syntax|reloadfail) [[ $(cat "$f/fetches") == 'https://github.com/ly2u.keys' ]];;
+        baduser) [[ ! -e $f/fetches ]];;
+        *) [[ $(cat "$f/fetches") == $'https://github.com/ly2u.keys\nhttps://ly2u.com/keys/ly2u' ]];;
+    esac
+    case $name in
+        fallback|fallbackmulti|directinvalid|directredirect) grep -Fq 'Cloudflare 备用接口获取成功' "$f/output"; grep -Fq '已核对并信任该公钥指纹' "$f/output";;
+        manual|manualinvalid) grep -Fq '公钥获取方式：手动输入' "$f/output"; grep -Fq '已核对并信任该公钥指纹' "$f/output";;
+        fallbackreject|manualreject) grep -Fq '未确认公钥指纹，已取消' "$f/output";;
+        fallbackredirect|fallbackinvalid|fetchfail|nokeys) grep -Fq '未获取到有效公钥，已取消' "$f/output";;
+    esac
+    if [[ $name == fallbackmulti ]]; then grep -Fq '已选择公钥 [2]' "$f/output"; ! grep -q 'ssh-ed25519 OTHER' "$f/keys/authorized_keys"; fi
+    if [[ $name == manualinvalid ]]; then grep -Fq '公钥格式无效' "$f/output"; fi
     printf 'PASS workflow %s\n' "$name"
 }
 case_run keyonly pass '' n y y n
@@ -71,4 +108,15 @@ case_run multikey pass 2 '' n y y n
 case_run badchoice pass 3 0 abc 2 '' n y y n
 case_run fetchfail fail ''
 case_run nokeys fail ''
-printf 'All 10 workflow tests passed (mocked SSH/systemd).\n'
+case_run fallback pass y '' n y y n
+case_run fallbackmulti pass 2 y '' n y y n
+case_run fallbackreject fail ''
+case_run manual pass 'ssh-ed25519 NEW ly2u' y '' n y y n
+case_run manualinvalid pass 'not a key' 'ssh-ed25519 NEW ly2u' y '' n y y n
+case_run manualreject fail 'ssh-ed25519 NEW ly2u' n
+case_run fallbackredirect fail ''
+case_run fallbackinvalid fail ''
+case_run directinvalid pass y '' n y y n
+case_run directredirect pass y '' n y y n
+case_run baduser fail ''
+printf 'All 21 workflow tests passed (mocked SSH/systemd).\n' 
